@@ -73,4 +73,4 @@ If the dispatcher does not work as you expect, use these points:
 - If Orca does not run, the dispatcher stops and tries again on the next poll.
 - If no session starts and `state/runner-broken` exists, read the file. It holds the Orca answer that `runner.sh` did not understand.
 - To see the result of the last run, use `launchctl print gui/$(id -u)/local.automations`, and read `last exit code`.
-- The dispatcher needs `orca`, `glab`, `twg`, `jq`, `git`, and `claude` in the `PATH` of the plist.
+- The `PATH` in the plist must contain the tools in [Choices and requirements](CONFIGURATION.md#choices-and-requirements).

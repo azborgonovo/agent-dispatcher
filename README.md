@@ -36,12 +36,7 @@ You need macOS and the tools in [Choices and requirements](docs/CONFIGURATION.md
 4. In `automations.conf`, set the skill commands to the skills that you use.
 5. Set `ENABLE_*` to `0` for each watcher that you do not want.
 6. Create the Orca worktree at `~/code/gitlab.automations`, or set `AUTOMATIONS_WORKTREE` to another worktree.
-7. Install the launchd job:
-
-   ```sh
-   ln -s "$PWD/local.automations.plist" ~/Library/LaunchAgents/
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.automations.plist
-   ```
+7. Install the launchd job, as [Install the launchd job](docs/OPERATIONS.md#install-the-launchd-job) describes.
 
 8. Read `logs/automations.log`.
 
