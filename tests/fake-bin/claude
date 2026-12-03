@@ -1,0 +1,3 @@
+#!/bin/zsh
+cat > "$FAKE_ORCA/claude-input"
+print -r -- "${FAKE_CLAUDE_REPLY:-DONE}"

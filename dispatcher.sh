@@ -4,13 +4,17 @@
 set -uo pipefail
 zmodload zsh/datetime
 
-source "${0:A:h}/automations.conf"
-[[ -f ${0:A:h}/automations.local.conf ]] && source "${0:A:h}/automations.local.conf"
+CODE_DIR=${0:A:h}
+# The folder for automations.local.conf, state/ and logs/. Tests point it to a temporary folder.
+DATA_DIR=${AGENT_DISPATCHER_DATA:-$CODE_DIR}
 
-STATE="${0:A:h}/state"
+source "$CODE_DIR/automations.conf"
+[[ -f $DATA_DIR/automations.local.conf ]] && source "$DATA_DIR/automations.local.conf"
+
+STATE="$DATA_DIR/state"
 JOBS="$STATE/jobs"
 SEEN="$STATE/seen"
-TRANSCRIPTS="${0:A:h}/logs/transcripts"
+TRANSCRIPTS="$DATA_DIR/logs/transcripts"
 RUNS="$STATE/runs"
 BLOCKED="$STATE/blocked"
 mkdir -p "$JOBS" "$SEEN" "$TRANSCRIPTS" "$RUNS" "$BLOCKED"
@@ -437,15 +441,23 @@ reap() {
   done
 }
 
-if ! orca status --json 2>/dev/null | jq -e '.result.runtime.reachable == true' >/dev/null; then
-  log "Orca runtime not reachable, retrying on the next poll"
+main() {
+  if ! orca status --json 2>/dev/null | jq -e '.result.runtime.reachable == true' >/dev/null; then
+    log "Orca runtime not reachable, retrying on the next poll"
+    return 0
+  fi
+
+  reap
+  RUNNING=$(jq -s 'map(select(.idle_since == null)) | length' $JOBS/*.json(N) < /dev/null)
+
+  (( ENABLE_PR_REVIEW )) && watch_pr_review
+  watch_mrs
+  (( ENABLE_TRIAGE )) && [[ -n $TRIAGE_JQL ]] && watch_triage
+  return 0
+}
+
+# A test sources this file for its functions and must not start a poll.
+if [[ $ZSH_EVAL_CONTEXT == toplevel ]]; then
+  main
   exit 0
 fi
-
-reap
-RUNNING=$(jq -s 'map(select(.idle_since == null)) | length' $JOBS/*.json(N) < /dev/null)
-
-(( ENABLE_PR_REVIEW )) && watch_pr_review
-watch_mrs
-(( ENABLE_TRIAGE )) && [[ -n $TRIAGE_JQL ]] && watch_triage
-exit 0

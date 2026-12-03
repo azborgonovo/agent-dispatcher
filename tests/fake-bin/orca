@@ -1,0 +1,9 @@
+#!/bin/zsh
+# Prints the canned answer $FAKE_ORCA/<command>.json, for example terminal-show.json, and exits
+# with the code in <command>.exit, 0 by default. Without an answer file, the command fails.
+name=$1
+[[ $1 == (agent|terminal) ]] && name="$1-$2"
+print -r -- "$*" >> "$FAKE_ORCA/calls"
+[[ -f $FAKE_ORCA/$name.json ]] || exit 1
+cat "$FAKE_ORCA/$name.json"
+exit $(cat "$FAKE_ORCA/$name.exit" 2>/dev/null || print 0)
