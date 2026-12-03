@@ -1,6 +1,6 @@
 # agent-dispatcher
 
-agent-dispatcher watches GitLab and Jira, and starts a Claude Code session in Orca for each new event. Each session runs one of your skills on one merge request (MR) or one Jira work item. A skill is a saved prompt that Claude runs as a slash command. You find the sessions in Orca, and you read or answer them there.
+agent-dispatcher is a macOS tool. It watches GitLab and Jira, and starts a Claude Code session in Orca for each new event. Each session runs one of your skills on one merge request (MR) or one Jira work item. A skill is a saved prompt that Claude runs as a slash command. You find the sessions in Orca, and you read or answer them there.
 
 ## What it does
 
