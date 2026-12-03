@@ -63,20 +63,50 @@ test_kept_open_session_stays_after_the_delay() {
   assert_exists "$JOBS/mr-1-1.json"
 }
 
-# Known bug: one failed `terminal show` releases the lock while the terminal still runs.
-test_failed_show_releases_the_lock() {
+test_stale_handle_releases_the_lock() {
   make_job mr-1-1 rebase
+  orca_answer terminal-show '{"ok": false, "error": {"code": "terminal_handle_stale"}}' 1
   reap
   assert_missing "$JOBS/mr-1-1.json"
 }
 
-# Known bug: an answer without .result.terminal counts as a live session.
-test_missing_terminal_counts_as_alive() {
+test_failed_show_keeps_the_lock() {
   make_job mr-1-1 rebase
-  orca_answer terminal-show '{"ok": true, "result": {}}'
-  orca_answer terminal-wait '{"ok": false, "error": {"code": "timeout"}}' 1
   reap
   assert_exists "$JOBS/mr-1-1.json"
+  [[ $(job_field mr-1-1 unknown_since) != null ]] || fail "unknown_since not set"
+  assert_contains "$DATA_DIR/output" "Could not read the state"
+}
+
+test_missing_terminal_is_unknown() {
+  make_job mr-1-1 rebase
+  orca_answer terminal-show '{"ok": true, "result": {}}'
+  reap
+  assert_exists "$JOBS/mr-1-1.json"
+  assert_not_contains "$FAKE_ORCA/calls" "terminal wait"
+}
+
+test_wait_error_is_unknown() {
+  make_job mr-1-1 rebase
+  terminal_show '{"connected": true, "exitCause": null}'
+  orca_answer terminal-wait '{"ok": false, "error": {"code": "internal"}}' 1
+  reap
+  [[ $(job_field mr-1-1 unknown_since) != null ]] || fail "unknown_since not set"
+}
+
+test_long_unknown_state_notifies_once() {
+  make_job mr-1-1 rebase "{\"unknown_since\": $(( EPOCHSECONDS - JOB_TIMEOUT_MIN * 60 - 1 ))}"
+  reap
+  reap
+  assert_eq "$(grep -c 'unknown' "$DATA_DIR/notifications")" 1
+}
+
+test_known_state_clears_unknown() {
+  make_job mr-1-1 rebase "{\"unknown_since\": $EPOCHSECONDS}"
+  terminal_show '{"connected": true, "exitCause": null}'
+  orca_answer terminal-wait '{"ok": false, "error": {"code": "timeout"}}' 1
+  reap
+  assert_eq "$(job_field mr-1-1 unknown_since)" null
 }
 
 run_tests
