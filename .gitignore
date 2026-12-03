@@ -1,0 +1,7 @@
+.DS_Store
+# Written by the dispatcher at run time.
+logs/
+state/
+# Your GitLab group, bot and Jira values.
+automations.local.conf
+.claude/settings.local.json
