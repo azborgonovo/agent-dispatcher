@@ -26,6 +26,8 @@ If you keep the file, the watcher starts sessions for all the events from the pa
 
 ## Install the launchd job
 
+The plist runs the dispatcher from `~/code/agent-dispatcher`. If your clone is in another folder, change the `dir=` path in `local.automations.plist` first.
+
 1. Link the plist into `~/Library/LaunchAgents/`:
 
    ```sh
