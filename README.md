@@ -14,6 +14,8 @@ The dispatcher is a zsh script. launchd runs it every 5 minutes on macOS. On eac
 | A person or a review bot leaves review comments on an MR assigned to you. | `/address-pr-comments` |
 | A Jira work item that your query finds has no triage comment. | `/triage-work-item` |
 
+The default skills come from [ai-skills](https://github.com/azborgonovo/ai-skills). The dispatcher only starts the sessions, and the skills do the work. Without these skills, or your own skills in their place, the sessions do nothing useful.
+
 For each new event, the dispatcher starts a session with the skill. When the session finishes, the dispatcher sends a macOS notification. Some time later, it closes the session. When the session asks you a question, the dispatcher sends a "needs you" notification and keeps the session open.
 
 An MR or a work item has at most one session at a time. The dispatcher does not start a session for an MR that has your own uncommitted work.
@@ -33,7 +35,7 @@ You need macOS and the tools in [Choices and requirements](docs/CONFIGURATION.md
    ```
 
 3. In `automations.local.conf`, set your GitLab group, your review bot, and your Jira query.
-4. In `automations.conf`, set the skill commands to the skills that you use.
+4. Install the skills. For the defaults, install the `code-review`, `git-workflow`, and `planning` plugins from [ai-skills](https://github.com/azborgonovo/ai-skills#as-claude-code-plugins). For your own skills, set the command keys in `automations.conf`.
 5. Set `ENABLE_*` to `0` for each watcher that you do not want.
 6. Create the Orca worktree at `~/code/gitlab.automations`, or set `AUTOMATIONS_WORKTREE` to another worktree.
 7. Install the launchd job, as [Install the launchd job](docs/OPERATIONS.md#install-the-launchd-job) describes.
