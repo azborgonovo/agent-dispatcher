@@ -4,13 +4,18 @@
 set -uo pipefail
 zmodload zsh/datetime
 
-source "${0:A:h}/automations.conf"
-[[ -f ${0:A:h}/automations.local.conf ]] && source "${0:A:h}/automations.local.conf"
+CODE_DIR=${0:A:h}
+# The folder for automations.local.conf, state/ and logs/. Tests point it to a temporary folder.
+DATA_DIR=${AGENT_DISPATCHER_DATA:-$CODE_DIR}
 
-STATE="${0:A:h}/state"
+source "$CODE_DIR/automations.conf"
+[[ -f $DATA_DIR/automations.local.conf ]] && source "$DATA_DIR/automations.local.conf"
+source "$CODE_DIR/runner.sh"
+
+STATE="$DATA_DIR/state"
 JOBS="$STATE/jobs"
 SEEN="$STATE/seen"
-TRANSCRIPTS="${0:A:h}/logs/transcripts"
+TRANSCRIPTS="$DATA_DIR/logs/transcripts"
 RUNS="$STATE/runs"
 BLOCKED="$STATE/blocked"
 mkdir -p "$JOBS" "$SEEN" "$TRANSCRIPTS" "$RUNS" "$BLOCKED"
@@ -19,6 +24,16 @@ now() { strftime "$1" $EPOCHSECONDS; }
 log() { print -r -- "$(now '%F %T') $*"; }
 notify() { osascript -e "display notification \"$2\" with title \"$1\"" >/dev/null 2>&1 || true; }
 mark_seen() { print -rl -- "${@:2}" >> "$SEEN/$1"; }
+
+# The runner answered in a shape that runner.sh does not know. No session starts until you fix
+# runner.sh and delete the file, because a launch without a handle can leave an untracked session.
+RUNNER_BROKEN="$STATE/runner-broken"
+runner_broken() {
+  [[ -e $RUNNER_BROKEN ]] && return
+  print -r -- "$1" > "$RUNNER_BROKEN"
+  log "Stopped all launches: $1. Fix runner.sh, then delete $RUNNER_BROKEN"
+  notify "Claude automations stopped" "$1"
+}
 
 # Prints the rows whose key (first column) the watcher has not handled yet. Without a seen
 # file, enabling a watcher would start a session for every old event, so the first call
@@ -31,6 +46,23 @@ new_rows() {
     return
   fi
   awk -F'\t' 'FILENAME == ARGV[1] { seen[$0]; next } $1 != "" && !($1 in seen)' "$SEEN/$watcher" - <<< "$rows"
+}
+
+fill_url() { print -r -- "${1//\{url\}/$2}"; }
+
+# Prints the reason when a skill command or the triage marker cannot work.
+config_error() {
+  local name value
+  for name value in PR_REVIEW_COMMAND "$PR_REVIEW_COMMAND" TRIAGE_COMMAND "$TRIAGE_COMMAND" \
+      "${(@kv)STEP_COMMANDS}"; do
+    [[ $value == *'{url}'* ]] || { print -r -- "the command for $name has no {url}"; return; }
+  done
+  for name in rebase fix address; do
+    [[ -n ${STEP_COMMANDS[$name]:-} ]] || { print -r -- "STEP_COMMANDS has no command for $name"; return; }
+  done
+  [[ -n $TRIAGE_DONE_MARKER && $TRIAGE_DONE_MARKER != *'"'* ]] \
+    || { print -r -- "TRIAGE_DONE_MARKER is empty or contains a double quote"; return; }
+  [[ -r $OUTCOME_PROMPT_FILE ]] || print -r -- "OUTCOME_PROMPT_FILE $OUTCOME_PROMPT_FILE cannot be read"
 }
 
 set_field() { jq --arg k "$2" --argjson v "$3" '.[$k] = $v' "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
@@ -46,9 +78,8 @@ closable() {
 close_job() {
   local f=$1 lock=${1:t:r} kind url handle
   IFS=$'\t' read -r kind url handle < <(jq -r '[.kind, .url, .handle] | @tsv' "$f")
-  orca terminal read --terminal "$handle" --limit 5000 --json 2>/dev/null \
-    | jq -r '.result.terminal.tail[]?' > "$TRANSCRIPTS/$lock-$(now %Y%m%d-%H%M).txt"
-  orca terminal close --terminal "$handle" --json >/dev/null 2>&1 || return 1
+  session_tail "$handle" 5000 > "$TRANSCRIPTS/$lock-$(now %Y%m%d-%H%M).txt"
+  session_close "$handle" || return 1
   rm -f "$f"
   log "Closed the $kind session for $url"
 }
@@ -70,23 +101,17 @@ refresh_worktree() {
 }
 
 launch() {
-  local kind=$1 lock=$2 repo=$3 url=$4 command=$5 out handle
-  can_launch "$lock" "$repo" || return 1
+  local kind=$1 lock=$2 repo=$3 url=$4 command=$5 handle err=$STATE/launch-error
+  [[ ! -e $RUNNER_BROKEN ]] && can_launch "$lock" "$repo" || return 1
   [[ -e $JOBS/$lock.json ]] && { close_job "$JOBS/$lock.json" || return 1; }
   refresh_worktree
 
-  # A skill with disable-model-invocation starts only from a prompt that is its bare slash command.
-  if ! out=$(orca agent launch --agent claude --surface terminal --worktree "path:$AUTOMATIONS_WORKTREE" \
-      --prompt "$command" \
-      --json 2>&1); then
-    log "Launch failed for $url: ${out//$'\n'/ }"
-    return 1
-  fi
-  handle=$(jq -r '.result.outcome.handle // empty' <<< "$out")
-  if [[ -z $handle ]]; then
-    log "Launch for $url returned no terminal: ${out//$'\n'/ }"
-    return 1
-  fi
+  handle=$(session_start "$AUTOMATIONS_WORKTREE" "$command" 2> "$err")
+  case $? in
+    0) ;;
+    2) runner_broken "the launch for $url returned no handle: $(<$err)"; return 1 ;;
+    *) log "Launch failed for $url: $(<$err)"; return 1 ;;
+  esac
 
   jq -n --arg kind "$kind" --arg url "$url" --arg handle "$handle" --argjson started $EPOCHSECONDS \
     '{kind: $kind, url: $url, handle: $handle, started: $started, idle_since: null, notified: false}' > "$JOBS/$lock.json"
@@ -119,9 +144,7 @@ branch_busy() {
       BUSY_REASON="${wt:t} has uncommitted changes"
       return 0
     fi
-    idle=$(orca terminal list --worktree "path:$wt" --json 2>/dev/null | jq -r --argjson now $EPOCHSECONDS '
-      [.result.terminals[]? | select(.agentIdentity != null) | .lastOutputAt] | max
-      | select(. != null) | ($now - . / 1000) / 60 | floor') || continue
+    idle=$(agent_idle_minutes_in "$wt") || continue
     if [[ -n $idle ]]; then
       BUSY_REASON="an agent terminal is open in ${wt:t}, with no output for $idle min"
       return 0
@@ -149,7 +172,7 @@ watch_pr_review() {
     | jq -s -r 'add // [] | .[] | select(.target.state == "opened" and (.target.draft | not)) | [.id, .project.id, .target.iid, .target_url] | @tsv') || return
 
   while IFS=$'\t' read -r -u 3 key pid iid url; do
-    launch review "mr-$pid-$iid" "$pid" "$url" "/pr-review $url comments-only" && mark_seen pr-review "$key"
+    launch review "mr-$pid-$iid" "$pid" "$url" "$(fill_url "$PR_REVIEW_COMMAND" "$url")" && mark_seen pr-review "$key"
   done 3< <(new_rows pr-review "$rows")
 }
 
@@ -237,6 +260,7 @@ address_rows() {
         def row(key): [key, $pid, $iid, $url, $project, $branch] | @tsv;
         (add // []) as $threads
         | ($threads | map(.notes[] | select(.system | not))) as $notes
+        | ($notes | map(select(.author.username == $bot))) as $bot_notes
         | ($notes | map(select(.author.username == $bot and (.body | startswith($marker)))) | max_by(.updated_at)
             | select(. != null and (.updated_at | quiet)) | row("bot-\(.id)-\(.updated_at)")),
           ($threads | map(.notes[0] | select(.resolvable and (.resolved | not) and (.system | not)
@@ -245,12 +269,26 @@ address_rows() {
             | select(length >= $min)
             | .[0].author.username as $author
             | select($notes | map(select(.author.username == $author) | .created_at) | max | quiet)
-            | row("threads-\(map(.id | tostring) | join(","))"))'
+            | row("threads-\(map(.id | tostring) | join(","))")),
+          ($bot_notes | select(length > 0 and all(.body | startswith($marker) | not)
+                and (map(.updated_at) | max | quiet))
+            | row("bot-unmatched-\($pid)-\($iid)"))'
   done 3< <(jq -r ".[] | select(.draft | not) | $mr_fields | @tsv" <<< "$ASSIGNED")
 }
 
+# The bot posted on an MR and went quiet, but none of its notes starts with BOT_SUMMARY_MARKER.
+# Then the bot changed its format, and its reviews no longer start sessions. Reports each MR one time.
+report_bot_drift() {
+  local key pid iid url
+  while IFS=$'\t' read -r -u 3 key pid iid url; do
+    grep -qxF -- "$key" "$SEEN/bot-drift" 2>/dev/null && continue
+    log "The bot $BOT_USERNAME posted on $url, but none of its notes starts with BOT_SUMMARY_MARKER"
+    notify "Claude ignores the review bot" "$url: no note of the bot matches BOT_SUMMARY_MARKER"
+    mark_seen bot-drift "$key"
+  done 3< <(grep '^bot-unmatched-' <<< "$1")
+}
+
 typeset -A STEP_WATCHER=(rebase update-branch fix fix-pipeline address address-comments)
-typeset -A STEP_COMMAND=(rebase /update-branch fix /fix-failing-pipeline address /address-pr-comments)
 typeset -A STEP_LIMIT=(fix FIX_MAX_PER_DAY address ADDRESS_MAX_PER_DAY)
 
 # Collects the new events of each MR: mr_info holds the MR, mr_keys the event keys per step.
@@ -283,6 +321,29 @@ under_limit() {
   return 1
 }
 
+# Prints the steps that can share one session: the first step, and the steps after it up to the
+# first unchainable one. An unchainable first step runs alone. The other steps wait for a later poll.
+chain() {
+  local step
+  print -r -- $1
+  (( ${UNCHAINABLE_STEPS[(Ie)$1]} )) && return
+  for step in ${@:2}; do
+    (( ${UNCHAINABLE_STEPS[(Ie)$step]} )) && return
+    print -r -- $step
+  done
+}
+
+mr_prompt() {
+  local url=$1 step
+  local -a commands
+  for step in ${@:2}; do commands+=("$(fill_url "${STEP_COMMANDS[$step]}" "$url")"); done
+  if (( $#commands == 1 )); then
+    print -r -- $commands[1]
+  else
+    print -r -- "Run \`${(pj:\`, then run \`:)commands}\`."
+  fi
+}
+
 # One session per MR runs every step that the MR needs, in a fixed order. A rebase starts a
 # new pipeline, so a rebase replaces the pipeline fix, and the next pipeline decides.
 watch_mrs() {
@@ -299,7 +360,10 @@ watch_mrs() {
     rows=$(pipeline_rows) && collect fix "$rows"
   fi
   if (( ENABLE_ADDRESS_COMMENTS )); then
-    me=$(glab api user | jq -r '.username') && rows=$(address_rows "$me") && collect address "$rows"
+    if me=$(glab api user | jq -r '.username') && rows=$(address_rows "$me"); then
+      report_bot_drift "$rows"
+      collect address "$(grep -v '^bot-unmatched-' <<< "$rows")"
+    fi
   fi
 
   for mr in ${(k)mr_info}; do
@@ -326,12 +390,8 @@ watch_mrs() {
       continue
     fi
 
-    command="${STEP_COMMAND[$steps[1]]} $url"
-    if (( $#steps > 1 )); then
-      command="Run \`$command\`"
-      for step in ${steps[2,-1]}; do command+=", then run \`${STEP_COMMAND[$step]} $url\`"; done
-      command+="."
-    fi
+    steps=($(chain $steps))
+    command=$(mr_prompt "$url" $steps)
 
     launch "$steps[-1]" "mr-$mr" "$pid" "$url" "$command" || continue
     rm -f "$BLOCKED/$mr"
@@ -356,61 +416,90 @@ jira_issues() {
 watch_triage() {
   local rows triaged key url
   rows=$(jira_issues "$TRIAGE_JQL") || return
-  # Every /triage-work-item comment starts with "Triaged with". JQL cannot exclude comment
-  # text, because `!~` matches any issue with one comment that lacks it.
-  triaged=$(jira_issues "($TRIAGE_JQL) AND comment ~ \"\\\"Triaged with\\\"\"" | cut -f1) || return
+  # JQL cannot exclude comment text, because `!~` matches any issue with one comment that lacks it.
+  triaged=$(jira_issues "($TRIAGE_JQL) AND comment ~ \"\\\"$TRIAGE_DONE_MARKER\\\"\"" | cut -f1) || return
 
   while IFS=$'\t' read -r -u 3 key url; do
     if grep -qxF -- "$key" <<< "$triaged"; then
       mark_seen triage "$key"
       continue
     fi
-    launch triage "jira-$key" "jira-$key" "$url" "/triage-work-item $url" && mark_seen triage "$key"
+    launch triage "jira-$key" "jira-$key" "$url" "$(fill_url "$TRIAGE_COMMAND" "$url")" && mark_seen triage "$key"
   done 3< <(new_rows triage "$rows")
 }
 
 # A session that needs you stays open until you close its terminal, and it holds the lock
 # on its MR or work item until then. It does not count toward MAX_RUNNING.
 needs_you() {
-  local f=$1 kind=$2 url=$3
+  local f=$1 kind=$2 url=$3 reason=${4:-a tool waits for you}
   jq --argjson now $EPOCHSECONDS '.needs_input = true | .idle_since //= $now' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-  log "The $kind session for $url needs you"
+  log "The $kind session for $url needs you: $reason"
   notify "Claude $kind needs you" "$url"
 }
 
-# Claude ends its turn the same way after a question and after a finished task, so a short
-# model call reads the end of the session to tell the two apart. A failed call counts as INPUT.
-finished_task() {
-  orca terminal read --terminal "$1" --limit 300 --json 2>/dev/null \
-    | jq -r '.result.terminal.tail[]?' | grep -v '^[[:space:]]*$' | tail -n 60 \
-    | claude -p --model haiku --tools "" --strict-mcp-config --setting-sources "" \
-        --disable-slash-commands --no-session-persistence \
-        --system-prompt 'You read the end of a Claude Code session that ran a task with nobody watching. Decide whether the session now waits for a reply from its user. Reply with one word. Reply INPUT if the last message asks the user a question, asks the user to choose or approve something before the session goes on, or says that the session could not do its task. Reply DONE if the session did its task, even when the message lists next steps or open issues for other people, such as the author of a merge request.' \
-        2>/dev/null | grep -qx 'DONE'
+# Prints the outcome (done, needs-input or failed) and what decided it (status-line or classifier).
+# Claude ends its turn the same way after a question and after a finished task. Without a status
+# line, a short model call tells the two apart, and a failed call counts as needs-input.
+session_outcome() {
+  local tail line
+  tail=$(session_tail "$1" 300 | grep -v '^[[:space:]]*$' | tail -n 60)
+  if [[ -n $OUTCOME_PATTERN ]]; then
+    for line in ${(Oaf)tail}; do
+      if [[ $line =~ $OUTCOME_PATTERN && ${match[1]:-} == (done|needs-input|failed) ]]; then
+        print -r -- "$match[1] status-line"
+        return
+      fi
+    done
+  fi
+  if print -r -- "$tail" | claude -p --model "$OUTCOME_MODEL" --tools "" --strict-mcp-config --setting-sources "" \
+      --disable-slash-commands --no-session-persistence --system-prompt "$(<$OUTCOME_PROMPT_FILE)" \
+      2>/dev/null | grep -qx 'DONE'; then
+    print -r -- "done classifier"
+  else
+    print -r -- "needs-input classifier"
+  fi
+}
+
+# Unknown keeps the job file, so a runner that does not answer never releases a lock.
+unknown_state() {
+  local f=$1 kind=$2 url=$3 since=$4 notified=$5
+  if (( ! since )); then
+    set_field "$f" unknown_since $EPOCHSECONDS
+    log "Could not read the state of the $kind session for $url, trying again on the next poll"
+  elif (( EPOCHSECONDS - since > JOB_TIMEOUT_MIN * 60 )) && [[ $notified == false ]]; then
+    notify "Claude $kind session unknown" "$url: the runner gave no state for $JOB_TIMEOUT_MIN min"
+    set_field "$f" unknown_notified true
+  fi
 }
 
 reap() {
-  local f kind url handle started idle_since notified needs_input show
+  local f kind url handle started idle_since notified needs_input unknown_since unknown_notified state
+  local outcome decided_by
   for f in $JOBS/*.json(N); do
     # Every field must be non-empty, because read merges empty fields between tabs.
-    IFS=$'\t' read -r kind url handle started idle_since notified needs_input \
-      < <(jq -r '[.kind, .url, .handle, .started, (.idle_since // 0), .notified, (.needs_input // false)] | @tsv' "$f")
+    IFS=$'\t' read -r kind url handle started idle_since notified needs_input unknown_since unknown_notified \
+      < <(jq -r '[.kind, .url, .handle, .started, (.idle_since // 0), .notified, (.needs_input // false),
+                  (.unknown_since // 0), (.unknown_notified // false)] | @tsv' "$f")
 
-    # Orca keeps a record of a closed terminal for some time, with an exit cause.
-    if ! show=$(orca terminal show --terminal "$handle" --json 2>/dev/null) \
-        || ! jq -e '.result.terminal | .connected != false and .exitCause == null' <<< "$show" >/dev/null; then
-      log "The $kind session for $url was closed"
-      rm -f "$f"
-      continue
-    fi
+    state=$(session_state "$handle")
+    case $state in
+      gone)
+        log "The $kind session for $url was closed"
+        rm -f "$f"
+        continue ;;
+      unknown)
+        unknown_state "$f" "$kind" "$url" "$unknown_since" "$unknown_notified"
+        continue ;;
+    esac
+    (( unknown_since )) && { set_field "$f" unknown_since null; set_field "$f" unknown_notified false; }
     [[ $needs_input == true ]] && continue
 
-    if [[ -n $(jq -r '.result.terminal.agentWait // empty' <<< "$show") ]]; then
+    if [[ $state == waiting ]]; then
       needs_you "$f" "$kind" "$url"
       continue
     fi
 
-    if ! orca terminal wait --terminal "$handle" --for tui-idle --timeout-ms 1500 --json >/dev/null 2>&1; then
+    if [[ $state == working ]]; then
       (( idle_since )) && set_field "$f" idle_since null
       if (( EPOCHSECONDS - started > JOB_TIMEOUT_MIN * 60 )) && [[ $notified == false ]]; then
         notify "Claude $kind still running" "$url"
@@ -420,12 +509,13 @@ reap() {
     fi
 
     if (( ! idle_since )); then
-      if ! finished_task "$handle"; then
-        needs_you "$f" "$kind" "$url"
+      read -r outcome decided_by <<< "$(session_outcome "$handle")"
+      if [[ $outcome != done ]]; then
+        needs_you "$f" "$kind" "$url" "$outcome, by the $decided_by"
         continue
       fi
       set_field "$f" idle_since $EPOCHSECONDS
-      log "The $kind session for $url finished"
+      log "The $kind session for $url finished, by the $decided_by"
       notify "Claude $kind finished" "$url"
       continue
     fi
@@ -437,15 +527,32 @@ reap() {
   done
 }
 
-if ! orca status --json 2>/dev/null | jq -e '.result.runtime.reachable == true' >/dev/null; then
-  log "Orca runtime not reachable, retrying on the next poll"
+main() {
+  local reason
+  reason=$(config_error)
+  if [[ -n $reason ]]; then
+    log "Stopped: $reason in automations.conf"
+    return 0
+  fi
+  reason=$(runner_ready)
+  case $? in
+    0) ;;
+    2) runner_broken "$reason"; return 0 ;;
+    *) log "$reason, retrying on the next poll"; return 0 ;;
+  esac
+
+  reap
+  [[ -e $RUNNER_BROKEN ]] && return 0
+  RUNNING=$(jq -s 'map(select(.idle_since == null)) | length' $JOBS/*.json(N) < /dev/null)
+
+  (( ENABLE_PR_REVIEW )) && watch_pr_review
+  watch_mrs
+  (( ENABLE_TRIAGE )) && [[ -n $TRIAGE_JQL ]] && watch_triage
+  return 0
+}
+
+# A test sources this file for its functions and must not start a poll.
+if [[ $ZSH_EVAL_CONTEXT == toplevel ]]; then
+  main
   exit 0
 fi
-
-reap
-RUNNING=$(jq -s 'map(select(.idle_since == null)) | length' $JOBS/*.json(N) < /dev/null)
-
-(( ENABLE_PR_REVIEW )) && watch_pr_review
-watch_mrs
-(( ENABLE_TRIAGE )) && [[ -n $TRIAGE_JQL ]] && watch_triage
-exit 0

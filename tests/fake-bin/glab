@@ -1,0 +1,6 @@
+#!/bin/zsh
+# Answers `glab api <path>` from $FAKE_ORCA/glab/<path>.json, with the query removed and / as _.
+# Without an answer file, it prints an empty list.
+p=${${@[-1]}%%\?*}
+f="$FAKE_ORCA/glab/${p//\//_}.json"
+[[ -f $f ]] && cat "$f" || print -r -- '[]'

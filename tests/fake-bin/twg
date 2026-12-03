@@ -1,0 +1,7 @@
+#!/bin/zsh
+# Records the JQL of each query and finds no work items.
+while (( $# )); do
+  [[ $1 == --jql ]] && print -r -- "$2" >> "$FAKE_ORCA/jql"
+  shift
+done
+print -r -- '{"data": {"issues": []}}'
