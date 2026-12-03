@@ -1,0 +1,9 @@
+# Copy this file to automations.local.conf and fill in your values. Git ignores the copy.
+
+# The top-level GitLab group. The dispatcher strips it from a project path to find the clone in GITLAB_ROOT.
+GITLAB_GROUP=my-group
+# The GitLab user name of the review bot, and the text at the start of its summary note.
+BOT_USERNAME=review-bot
+BOT_SUMMARY_MARKER='<!-- review-bot: status -->'
+# The Jira query for the work items to triage.
+TRIAGE_JQL='project = PROJ AND issuetype = Bug AND statusCategory = "To Do"'
