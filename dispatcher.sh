@@ -48,6 +48,22 @@ new_rows() {
   awk -F'\t' 'FILENAME == ARGV[1] { seen[$0]; next } $1 != "" && !($1 in seen)' "$SEEN/$watcher" - <<< "$rows"
 }
 
+fill_url() { print -r -- "${1//\{url\}/$2}"; }
+
+# Prints the reason when a skill command or the triage marker cannot work.
+config_error() {
+  local name value
+  for name value in PR_REVIEW_COMMAND "$PR_REVIEW_COMMAND" TRIAGE_COMMAND "$TRIAGE_COMMAND" \
+      "${(@kv)STEP_COMMANDS}"; do
+    [[ $value == *'{url}'* ]] || { print -r -- "the command for $name has no {url}"; return; }
+  done
+  for name in rebase fix address; do
+    [[ -n ${STEP_COMMANDS[$name]:-} ]] || { print -r -- "STEP_COMMANDS has no command for $name"; return; }
+  done
+  [[ -n $TRIAGE_DONE_MARKER && $TRIAGE_DONE_MARKER != *'"'* ]] \
+    || print -r -- "TRIAGE_DONE_MARKER is empty or contains a double quote"
+}
+
 set_field() { jq --arg k "$2" --argjson v "$3" '.[$k] = $v' "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
 
 # A job file is also the lock for its MR or work item: one session per target at a time.
@@ -155,7 +171,7 @@ watch_pr_review() {
     | jq -s -r 'add // [] | .[] | select(.target.state == "opened" and (.target.draft | not)) | [.id, .project.id, .target.iid, .target_url] | @tsv') || return
 
   while IFS=$'\t' read -r -u 3 key pid iid url; do
-    launch review "mr-$pid-$iid" "$pid" "$url" "/pr-review $url comments-only" && mark_seen pr-review "$key"
+    launch review "mr-$pid-$iid" "$pid" "$url" "$(fill_url "$PR_REVIEW_COMMAND" "$url")" && mark_seen pr-review "$key"
   done 3< <(new_rows pr-review "$rows")
 }
 
@@ -256,7 +272,6 @@ address_rows() {
 }
 
 typeset -A STEP_WATCHER=(rebase update-branch fix fix-pipeline address address-comments)
-typeset -A STEP_COMMAND=(rebase /update-branch fix /fix-failing-pipeline address /address-pr-comments)
 typeset -A STEP_LIMIT=(fix FIX_MAX_PER_DAY address ADDRESS_MAX_PER_DAY)
 
 # Collects the new events of each MR: mr_info holds the MR, mr_keys the event keys per step.
@@ -287,6 +302,29 @@ under_limit() {
   (( runs < limit )) && return
   skip "$step" "$mr" "it reached $limit runs today"
   return 1
+}
+
+# Prints the steps that can share one session: the first step, and the steps after it up to the
+# first unchainable one. An unchainable first step runs alone. The other steps wait for a later poll.
+chain() {
+  local step
+  print -r -- $1
+  (( ${UNCHAINABLE_STEPS[(Ie)$1]} )) && return
+  for step in ${@:2}; do
+    (( ${UNCHAINABLE_STEPS[(Ie)$step]} )) && return
+    print -r -- $step
+  done
+}
+
+mr_prompt() {
+  local url=$1 step
+  local -a commands
+  for step in ${@:2}; do commands+=("$(fill_url "${STEP_COMMANDS[$step]}" "$url")"); done
+  if (( $#commands == 1 )); then
+    print -r -- $commands[1]
+  else
+    print -r -- "Run \`${(pj:\`, then run \`:)commands}\`."
+  fi
 }
 
 # One session per MR runs every step that the MR needs, in a fixed order. A rebase starts a
@@ -332,12 +370,8 @@ watch_mrs() {
       continue
     fi
 
-    command="${STEP_COMMAND[$steps[1]]} $url"
-    if (( $#steps > 1 )); then
-      command="Run \`$command\`"
-      for step in ${steps[2,-1]}; do command+=", then run \`${STEP_COMMAND[$step]} $url\`"; done
-      command+="."
-    fi
+    steps=($(chain $steps))
+    command=$(mr_prompt "$url" $steps)
 
     launch "$steps[-1]" "mr-$mr" "$pid" "$url" "$command" || continue
     rm -f "$BLOCKED/$mr"
@@ -362,16 +396,15 @@ jira_issues() {
 watch_triage() {
   local rows triaged key url
   rows=$(jira_issues "$TRIAGE_JQL") || return
-  # Every /triage-work-item comment starts with "Triaged with". JQL cannot exclude comment
-  # text, because `!~` matches any issue with one comment that lacks it.
-  triaged=$(jira_issues "($TRIAGE_JQL) AND comment ~ \"\\\"Triaged with\\\"\"" | cut -f1) || return
+  # JQL cannot exclude comment text, because `!~` matches any issue with one comment that lacks it.
+  triaged=$(jira_issues "($TRIAGE_JQL) AND comment ~ \"\\\"$TRIAGE_DONE_MARKER\\\"\"" | cut -f1) || return
 
   while IFS=$'\t' read -r -u 3 key url; do
     if grep -qxF -- "$key" <<< "$triaged"; then
       mark_seen triage "$key"
       continue
     fi
-    launch triage "jira-$key" "jira-$key" "$url" "/triage-work-item $url" && mark_seen triage "$key"
+    launch triage "jira-$key" "jira-$key" "$url" "$(fill_url "$TRIAGE_COMMAND" "$url")" && mark_seen triage "$key"
   done 3< <(new_rows triage "$rows")
 }
 
@@ -461,6 +494,11 @@ reap() {
 
 main() {
   local reason
+  reason=$(config_error)
+  if [[ -n $reason ]]; then
+    log "Stopped: $reason in automations.conf"
+    return 0
+  fi
   reason=$(runner_ready)
   case $? in
     0) ;;
