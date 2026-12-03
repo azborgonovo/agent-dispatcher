@@ -10,6 +10,7 @@ DATA_DIR=${AGENT_DISPATCHER_DATA:-$CODE_DIR}
 
 source "$CODE_DIR/automations.conf"
 [[ -f $DATA_DIR/automations.local.conf ]] && source "$DATA_DIR/automations.local.conf"
+source "$CODE_DIR/runner.sh"
 
 STATE="$DATA_DIR/state"
 JOBS="$STATE/jobs"
@@ -23,6 +24,16 @@ now() { strftime "$1" $EPOCHSECONDS; }
 log() { print -r -- "$(now '%F %T') $*"; }
 notify() { osascript -e "display notification \"$2\" with title \"$1\"" >/dev/null 2>&1 || true; }
 mark_seen() { print -rl -- "${@:2}" >> "$SEEN/$1"; }
+
+# The runner answered in a shape that runner.sh does not know. No session starts until you fix
+# runner.sh and delete the file, because a launch without a handle can leave an untracked session.
+RUNNER_BROKEN="$STATE/runner-broken"
+runner_broken() {
+  [[ -e $RUNNER_BROKEN ]] && return
+  print -r -- "$1" > "$RUNNER_BROKEN"
+  log "Stopped all launches: $1. Fix runner.sh, then delete $RUNNER_BROKEN"
+  notify "Claude automations stopped" "$1"
+}
 
 # Prints the rows whose key (first column) the watcher has not handled yet. Without a seen
 # file, enabling a watcher would start a session for every old event, so the first call
@@ -50,9 +61,8 @@ closable() {
 close_job() {
   local f=$1 lock=${1:t:r} kind url handle
   IFS=$'\t' read -r kind url handle < <(jq -r '[.kind, .url, .handle] | @tsv' "$f")
-  orca terminal read --terminal "$handle" --limit 5000 --json 2>/dev/null \
-    | jq -r '.result.terminal.tail[]?' > "$TRANSCRIPTS/$lock-$(now %Y%m%d-%H%M).txt"
-  orca terminal close --terminal "$handle" --json >/dev/null 2>&1 || return 1
+  session_tail "$handle" 5000 > "$TRANSCRIPTS/$lock-$(now %Y%m%d-%H%M).txt"
+  session_close "$handle" || return 1
   rm -f "$f"
   log "Closed the $kind session for $url"
 }
@@ -74,23 +84,17 @@ refresh_worktree() {
 }
 
 launch() {
-  local kind=$1 lock=$2 repo=$3 url=$4 command=$5 out handle
-  can_launch "$lock" "$repo" || return 1
+  local kind=$1 lock=$2 repo=$3 url=$4 command=$5 handle err=$STATE/launch-error
+  [[ ! -e $RUNNER_BROKEN ]] && can_launch "$lock" "$repo" || return 1
   [[ -e $JOBS/$lock.json ]] && { close_job "$JOBS/$lock.json" || return 1; }
   refresh_worktree
 
-  # A skill with disable-model-invocation starts only from a prompt that is its bare slash command.
-  if ! out=$(orca agent launch --agent claude --surface terminal --worktree "path:$AUTOMATIONS_WORKTREE" \
-      --prompt "$command" \
-      --json 2>&1); then
-    log "Launch failed for $url: ${out//$'\n'/ }"
-    return 1
-  fi
-  handle=$(jq -r '.result.outcome.handle // empty' <<< "$out")
-  if [[ -z $handle ]]; then
-    log "Launch for $url returned no terminal: ${out//$'\n'/ }"
-    return 1
-  fi
+  handle=$(session_start "$AUTOMATIONS_WORKTREE" "$command" 2> "$err")
+  case $? in
+    0) ;;
+    2) runner_broken "the launch for $url returned no handle: $(<$err)"; return 1 ;;
+    *) log "Launch failed for $url: $(<$err)"; return 1 ;;
+  esac
 
   jq -n --arg kind "$kind" --arg url "$url" --arg handle "$handle" --argjson started $EPOCHSECONDS \
     '{kind: $kind, url: $url, handle: $handle, started: $started, idle_since: null, notified: false}' > "$JOBS/$lock.json"
@@ -123,9 +127,7 @@ branch_busy() {
       BUSY_REASON="${wt:t} has uncommitted changes"
       return 0
     fi
-    idle=$(orca terminal list --worktree "path:$wt" --json 2>/dev/null | jq -r --argjson now $EPOCHSECONDS '
-      [.result.terminals[]? | select(.agentIdentity != null) | .lastOutputAt] | max
-      | select(. != null) | ($now - . / 1000) / 60 | floor') || continue
+    idle=$(agent_idle_minutes_in "$wt") || continue
     if [[ -n $idle ]]; then
       BUSY_REASON="an agent terminal is open in ${wt:t}, with no output for $idle min"
       return 0
@@ -385,36 +387,52 @@ needs_you() {
 # Claude ends its turn the same way after a question and after a finished task, so a short
 # model call reads the end of the session to tell the two apart. A failed call counts as INPUT.
 finished_task() {
-  orca terminal read --terminal "$1" --limit 300 --json 2>/dev/null \
-    | jq -r '.result.terminal.tail[]?' | grep -v '^[[:space:]]*$' | tail -n 60 \
+  session_tail "$1" 300 | grep -v '^[[:space:]]*$' | tail -n 60 \
     | claude -p --model haiku --tools "" --strict-mcp-config --setting-sources "" \
         --disable-slash-commands --no-session-persistence \
         --system-prompt 'You read the end of a Claude Code session that ran a task with nobody watching. Decide whether the session now waits for a reply from its user. Reply with one word. Reply INPUT if the last message asks the user a question, asks the user to choose or approve something before the session goes on, or says that the session could not do its task. Reply DONE if the session did its task, even when the message lists next steps or open issues for other people, such as the author of a merge request.' \
         2>/dev/null | grep -qx 'DONE'
 }
 
+# Unknown keeps the job file, so a runner that does not answer never releases a lock.
+unknown_state() {
+  local f=$1 kind=$2 url=$3 since=$4 notified=$5
+  if (( ! since )); then
+    set_field "$f" unknown_since $EPOCHSECONDS
+    log "Could not read the state of the $kind session for $url, trying again on the next poll"
+  elif (( EPOCHSECONDS - since > JOB_TIMEOUT_MIN * 60 )) && [[ $notified == false ]]; then
+    notify "Claude $kind session unknown" "$url: the runner gave no state for $JOB_TIMEOUT_MIN min"
+    set_field "$f" unknown_notified true
+  fi
+}
+
 reap() {
-  local f kind url handle started idle_since notified needs_input show
+  local f kind url handle started idle_since notified needs_input unknown_since unknown_notified state
   for f in $JOBS/*.json(N); do
     # Every field must be non-empty, because read merges empty fields between tabs.
-    IFS=$'\t' read -r kind url handle started idle_since notified needs_input \
-      < <(jq -r '[.kind, .url, .handle, .started, (.idle_since // 0), .notified, (.needs_input // false)] | @tsv' "$f")
+    IFS=$'\t' read -r kind url handle started idle_since notified needs_input unknown_since unknown_notified \
+      < <(jq -r '[.kind, .url, .handle, .started, (.idle_since // 0), .notified, (.needs_input // false),
+                  (.unknown_since // 0), (.unknown_notified // false)] | @tsv' "$f")
 
-    # Orca keeps a record of a closed terminal for some time, with an exit cause.
-    if ! show=$(orca terminal show --terminal "$handle" --json 2>/dev/null) \
-        || ! jq -e '.result.terminal | .connected != false and .exitCause == null' <<< "$show" >/dev/null; then
-      log "The $kind session for $url was closed"
-      rm -f "$f"
-      continue
-    fi
+    state=$(session_state "$handle")
+    case $state in
+      gone)
+        log "The $kind session for $url was closed"
+        rm -f "$f"
+        continue ;;
+      unknown)
+        unknown_state "$f" "$kind" "$url" "$unknown_since" "$unknown_notified"
+        continue ;;
+    esac
+    (( unknown_since )) && { set_field "$f" unknown_since null; set_field "$f" unknown_notified false; }
     [[ $needs_input == true ]] && continue
 
-    if [[ -n $(jq -r '.result.terminal.agentWait // empty' <<< "$show") ]]; then
+    if [[ $state == waiting ]]; then
       needs_you "$f" "$kind" "$url"
       continue
     fi
 
-    if ! orca terminal wait --terminal "$handle" --for tui-idle --timeout-ms 1500 --json >/dev/null 2>&1; then
+    if [[ $state == working ]]; then
       (( idle_since )) && set_field "$f" idle_since null
       if (( EPOCHSECONDS - started > JOB_TIMEOUT_MIN * 60 )) && [[ $notified == false ]]; then
         notify "Claude $kind still running" "$url"
@@ -442,12 +460,16 @@ reap() {
 }
 
 main() {
-  if ! orca status --json 2>/dev/null | jq -e '.result.runtime.reachable == true' >/dev/null; then
-    log "Orca runtime not reachable, retrying on the next poll"
-    return 0
-  fi
+  local reason
+  reason=$(runner_ready)
+  case $? in
+    0) ;;
+    2) runner_broken "$reason"; return 0 ;;
+    *) log "$reason, retrying on the next poll"; return 0 ;;
+  esac
 
   reap
+  [[ -e $RUNNER_BROKEN ]] && return 0
   RUNNING=$(jq -s 'map(select(.idle_since == null)) | length' $JOBS/*.json(N) < /dev/null)
 
   (( ENABLE_PR_REVIEW )) && watch_pr_review
