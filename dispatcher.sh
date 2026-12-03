@@ -260,6 +260,7 @@ address_rows() {
         def row(key): [key, $pid, $iid, $url, $project, $branch] | @tsv;
         (add // []) as $threads
         | ($threads | map(.notes[] | select(.system | not))) as $notes
+        | ($notes | map(select(.author.username == $bot))) as $bot_notes
         | ($notes | map(select(.author.username == $bot and (.body | startswith($marker)))) | max_by(.updated_at)
             | select(. != null and (.updated_at | quiet)) | row("bot-\(.id)-\(.updated_at)")),
           ($threads | map(.notes[0] | select(.resolvable and (.resolved | not) and (.system | not)
@@ -268,8 +269,23 @@ address_rows() {
             | select(length >= $min)
             | .[0].author.username as $author
             | select($notes | map(select(.author.username == $author) | .created_at) | max | quiet)
-            | row("threads-\(map(.id | tostring) | join(","))"))'
+            | row("threads-\(map(.id | tostring) | join(","))")),
+          ($bot_notes | select(length > 0 and all(.body | startswith($marker) | not)
+                and (map(.updated_at) | max | quiet))
+            | row("bot-unmatched-\($pid)-\($iid)"))'
   done 3< <(jq -r ".[] | select(.draft | not) | $mr_fields | @tsv" <<< "$ASSIGNED")
+}
+
+# The bot posted on an MR and went quiet, but none of its notes starts with BOT_SUMMARY_MARKER.
+# Then the bot changed its format, and its reviews no longer start sessions. Reports each MR one time.
+report_bot_drift() {
+  local key pid iid url
+  while IFS=$'\t' read -r -u 3 key pid iid url; do
+    grep -qxF -- "$key" "$SEEN/bot-drift" 2>/dev/null && continue
+    log "The bot $BOT_USERNAME posted on $url, but none of its notes starts with BOT_SUMMARY_MARKER"
+    notify "Claude ignores the review bot" "$url: no note of the bot matches BOT_SUMMARY_MARKER"
+    mark_seen bot-drift "$key"
+  done 3< <(grep '^bot-unmatched-' <<< "$1")
 }
 
 typeset -A STEP_WATCHER=(rebase update-branch fix fix-pipeline address address-comments)
@@ -344,7 +360,10 @@ watch_mrs() {
     rows=$(pipeline_rows) && collect fix "$rows"
   fi
   if (( ENABLE_ADDRESS_COMMENTS )); then
-    me=$(glab api user | jq -r '.username') && rows=$(address_rows "$me") && collect address "$rows"
+    if me=$(glab api user | jq -r '.username') && rows=$(address_rows "$me"); then
+      report_bot_drift "$rows"
+      collect address "$(grep -v '^bot-unmatched-' <<< "$rows")"
+    fi
   fi
 
   for mr in ${(k)mr_info}; do
