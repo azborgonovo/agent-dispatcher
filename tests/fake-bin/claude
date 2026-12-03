@@ -1,3 +1,5 @@
 #!/bin/zsh
+# Records its arguments and input, then replies with $FAKE_CLAUDE_REPLY, DONE by default.
+print -rl -- "$@" > "$FAKE_ORCA/claude-args"
 cat > "$FAKE_ORCA/claude-input"
-print -r -- "${FAKE_CLAUDE_REPLY:-DONE}"
+print -r -- "${FAKE_CLAUDE_REPLY-DONE}"

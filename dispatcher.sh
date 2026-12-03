@@ -61,7 +61,8 @@ config_error() {
     [[ -n ${STEP_COMMANDS[$name]:-} ]] || { print -r -- "STEP_COMMANDS has no command for $name"; return; }
   done
   [[ -n $TRIAGE_DONE_MARKER && $TRIAGE_DONE_MARKER != *'"'* ]] \
-    || print -r -- "TRIAGE_DONE_MARKER is empty or contains a double quote"
+    || { print -r -- "TRIAGE_DONE_MARKER is empty or contains a double quote"; return; }
+  [[ -r $OUTCOME_PROMPT_FILE ]] || print -r -- "OUTCOME_PROMPT_FILE $OUTCOME_PROMPT_FILE cannot be read"
 }
 
 set_field() { jq --arg k "$2" --argjson v "$3" '.[$k] = $v' "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
@@ -411,20 +412,33 @@ watch_triage() {
 # A session that needs you stays open until you close its terminal, and it holds the lock
 # on its MR or work item until then. It does not count toward MAX_RUNNING.
 needs_you() {
-  local f=$1 kind=$2 url=$3
+  local f=$1 kind=$2 url=$3 reason=${4:-a tool waits for you}
   jq --argjson now $EPOCHSECONDS '.needs_input = true | .idle_since //= $now' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-  log "The $kind session for $url needs you"
+  log "The $kind session for $url needs you: $reason"
   notify "Claude $kind needs you" "$url"
 }
 
-# Claude ends its turn the same way after a question and after a finished task, so a short
-# model call reads the end of the session to tell the two apart. A failed call counts as INPUT.
-finished_task() {
-  session_tail "$1" 300 | grep -v '^[[:space:]]*$' | tail -n 60 \
-    | claude -p --model haiku --tools "" --strict-mcp-config --setting-sources "" \
-        --disable-slash-commands --no-session-persistence \
-        --system-prompt 'You read the end of a Claude Code session that ran a task with nobody watching. Decide whether the session now waits for a reply from its user. Reply with one word. Reply INPUT if the last message asks the user a question, asks the user to choose or approve something before the session goes on, or says that the session could not do its task. Reply DONE if the session did its task, even when the message lists next steps or open issues for other people, such as the author of a merge request.' \
-        2>/dev/null | grep -qx 'DONE'
+# Prints the outcome (done, needs-input or failed) and what decided it (status-line or classifier).
+# Claude ends its turn the same way after a question and after a finished task. Without a status
+# line, a short model call tells the two apart, and a failed call counts as needs-input.
+session_outcome() {
+  local tail line
+  tail=$(session_tail "$1" 300 | grep -v '^[[:space:]]*$' | tail -n 60)
+  if [[ -n $OUTCOME_PATTERN ]]; then
+    for line in ${(Oaf)tail}; do
+      if [[ $line =~ $OUTCOME_PATTERN && ${match[1]:-} == (done|needs-input|failed) ]]; then
+        print -r -- "$match[1] status-line"
+        return
+      fi
+    done
+  fi
+  if print -r -- "$tail" | claude -p --model "$OUTCOME_MODEL" --tools "" --strict-mcp-config --setting-sources "" \
+      --disable-slash-commands --no-session-persistence --system-prompt "$(<$OUTCOME_PROMPT_FILE)" \
+      2>/dev/null | grep -qx 'DONE'; then
+    print -r -- "done classifier"
+  else
+    print -r -- "needs-input classifier"
+  fi
 }
 
 # Unknown keeps the job file, so a runner that does not answer never releases a lock.
@@ -441,6 +455,7 @@ unknown_state() {
 
 reap() {
   local f kind url handle started idle_since notified needs_input unknown_since unknown_notified state
+  local outcome decided_by
   for f in $JOBS/*.json(N); do
     # Every field must be non-empty, because read merges empty fields between tabs.
     IFS=$'\t' read -r kind url handle started idle_since notified needs_input unknown_since unknown_notified \
@@ -475,12 +490,13 @@ reap() {
     fi
 
     if (( ! idle_since )); then
-      if ! finished_task "$handle"; then
-        needs_you "$f" "$kind" "$url"
+      read -r outcome decided_by <<< "$(session_outcome "$handle")"
+      if [[ $outcome != done ]]; then
+        needs_you "$f" "$kind" "$url" "$outcome, by the $decided_by"
         continue
       fi
       set_field "$f" idle_since $EPOCHSECONDS
-      log "The $kind session for $url finished"
+      log "The $kind session for $url finished, by the $decided_by"
       notify "Claude $kind finished" "$url"
       continue
     fi
