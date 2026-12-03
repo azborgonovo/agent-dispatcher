@@ -1,0 +1,5 @@
+#!/bin/zsh
+# Records each call. `print` succeeds only when the test created $FAKE_ORCA/launchctl-loaded.
+print -r -- "$*" >> "$FAKE_ORCA/launchctl"
+[[ $1 == print ]] && { [[ -e $FAKE_ORCA/launchctl-loaded ]]; exit; }
+exit 0

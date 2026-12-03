@@ -4,14 +4,14 @@ This document gives the procedures to run the dispatcher day to day. For the fir
 
 ## Turn on a watcher
 
-1. Set its `ENABLE_*` key to `1` in `automations.conf`.
+1. Set its `ENABLE_*` key to `1` in `automations.local.conf`.
 
 The first poll after that records the current events as handled and starts no sessions. From the second poll, the watcher starts a session for each new event.
 
 ## Turn a watcher on again after a pause
 
 1. Delete the file of the watcher in `state/seen/`.
-2. Set its `ENABLE_*` key to `1`.
+2. Set its `ENABLE_*` key to `1` in `automations.local.conf`.
 
 If you keep the file, the watcher starts sessions for all the events from the pause.
 
@@ -26,35 +26,29 @@ If you keep the file, the watcher starts sessions for all the events from the pa
 
 ## Install the launchd job
 
-The plist runs the dispatcher from `~/code/agent-dispatcher`. If your clone is in another folder, change the `dir=` path in `local.automations.plist` first.
-
-1. Link the plist into `~/Library/LaunchAgents/`:
+1. In your clone, run the install script:
 
    ```sh
-   ln -s ~/code/agent-dispatcher/local.automations.plist ~/Library/LaunchAgents/
+   ./install.sh
    ```
 
-2. Load the job:
+The script writes `~/Library/LaunchAgents/local.automations.plist` and loads the job. The plist runs `dispatcher.sh` from your clone, with a `PATH` that holds the folder of each required tool. If a tool is missing, the script stops and names it.
 
-   ```sh
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.automations.plist
-   ```
+If the job is already loaded, the script stops it and loads it again. If the plist is a symlink from an older installation, the script replaces it.
 
-## Apply a change to the plist
+## Apply a change to the job
+
+1. Run `./install.sh` again.
+
+Do this after you move the clone, or after you install a required tool in another folder. A change to the configuration or to `dispatcher.sh` needs no reload.
+
+## Stop all the automations
 
 1. Stop the job:
 
    ```sh
    launchctl bootout gui/$(id -u)/local.automations
    ```
-
-2. Load the job again with the `bootstrap` command from the previous procedure.
-
-A change to `automations.conf` or `dispatcher.sh` needs no reload.
-
-## Stop all the automations
-
-1. Stop the job with the `bootout` command.
 
 The open sessions stay in Orca.
 
@@ -73,4 +67,4 @@ If the dispatcher does not work as you expect, use these points:
 - If Orca does not run, the dispatcher stops and tries again on the next poll.
 - If no session starts and `state/runner-broken` exists, read the file. It holds the Orca answer that `runner.sh` did not understand.
 - To see the result of the last run, use `launchctl print gui/$(id -u)/local.automations`, and read `last exit code`.
-- The `PATH` in the plist must contain the tools in [Choices and requirements](CONFIGURATION.md#choices-and-requirements).
+- If the log shows `command not found`, run `./install.sh` again. It writes the folders of the tools in [Choices and requirements](CONFIGURATION.md#choices-and-requirements) into the `PATH` of the job.

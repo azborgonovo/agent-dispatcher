@@ -24,9 +24,11 @@ An MR or a work item has at most one session at a time. The dispatcher does not 
 
 You need macOS and the tools in [Choices and requirements](docs/CONFIGURATION.md#choices-and-requirements).
 
-1. Clone this repository to `~/code/agent-dispatcher`.
+To let Claude Code do the setup, start Claude Code in your clone and run `/setup-dispatcher`. The skill checks the tools and finds your values. It also writes the configuration, and it asks before it loads the launchd job. Use the same skill later to adapt the dispatcher, for example to use your own skills or another runner.
 
-   If you use another folder, change the `dir=` path in `local.automations.plist`.
+To do the setup yourself, follow these steps:
+
+1. Clone this repository to any folder, for example `~/code/agent-dispatcher`.
 
 2. Make a local configuration file:
 
@@ -35,11 +37,10 @@ You need macOS and the tools in [Choices and requirements](docs/CONFIGURATION.md
    ```
 
 3. In `automations.local.conf`, set your GitLab group, your review bot, and your Jira query.
-4. Install the skills. For the defaults, install the `code-review`, `git-workflow`, and `planning` plugins from [ai-skills](https://github.com/azborgonovo/ai-skills#as-claude-code-plugins). For your own skills, set the command keys in `automations.conf`.
-5. Set `ENABLE_*` to `0` for each watcher that you do not want.
+4. Install the skills. For the defaults, install the `code-review`, `git-workflow`, and `planning` plugins from [ai-skills](https://github.com/azborgonovo/ai-skills#as-claude-code-plugins). For your own skills, set the command keys in `automations.local.conf`.
+5. In `automations.local.conf`, set `ENABLE_*` to `0` for each watcher that you do not want.
 6. Create the Orca worktree at `~/code/gitlab.automations`, or set `AUTOMATIONS_WORKTREE` to another worktree.
-7. Install the launchd job, as [Install the launchd job](docs/OPERATIONS.md#install-the-launchd-job) describes.
-
+7. Run `./install.sh`. It installs the launchd job, as [Install the launchd job](docs/OPERATIONS.md#install-the-launchd-job) describes.
 8. Read `logs/automations.log`.
 
 The first run of each watcher records the current events as handled, and it starts no session. From the second run, each new event starts a session.

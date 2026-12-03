@@ -28,9 +28,9 @@ You need these tools:
 The configuration is in two files:
 
 - `automations.conf` holds the defaults. Git tracks this file.
-- `automations.local.conf` holds your own values for `GITLAB_GROUP`, `BOT_USERNAME`, `BOT_SUMMARY_MARKER` and `TRIAGE_JQL`. Git ignores this file.
+- `automations.local.conf` holds your own values. Git ignores this file.
 
-The dispatcher reads both files on every poll, so a change applies from the next poll. The values in `automations.local.conf` replace the values in `automations.conf`.
+The dispatcher reads both files on every poll, so a change applies from the next poll. A key in `automations.local.conf` replaces the same key in `automations.conf`. Put each of your changes in `automations.local.conf`, so that `git pull` does not conflict with them. For example, set `GITLAB_GROUP` there, or one entry such as `STEP_COMMANDS[fix]='/my-fix {url}'`.
 
 To make `automations.local.conf`, copy `automations.local.conf.example`.
 
@@ -105,6 +105,19 @@ The address-comments watcher expects these things from the bot `BOT_USERNAME`:
 - The bot edits the note for less than `SETTLE_MIN` minutes.
 
 If the bot posts notes but no note matches the marker, you get one notification for each MR.
+
+To find the two values, do these steps:
+
+1. Find an MR that the bot reviewed. Note its project path and its number, the `iid`.
+2. Print the author and the first line of each note on the MR. Replace each `/` in the project path with `%2F`:
+
+   ```sh
+   glab api "projects/my-group%2Fmy-project/merge_requests/42/notes?per_page=100" \
+     | jq -r '.[] | select(.system | not) | [.author.username, (.body | split("\n")[0])] | @tsv'
+   ```
+
+3. Find the summary note of the bot. Its author is `BOT_USERNAME`.
+4. Set `BOT_SUMMARY_MARKER` to the fixed text at the start of that note. Leave out any part that changes from one review to the next.
 
 ### Clones
 

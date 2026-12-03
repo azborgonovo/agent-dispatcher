@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Starts one Claude session in the Orca `automations` worktree per GitLab or Jira event,
-# and closes each session some time after it finishes. Runs from local.automations.plist.
+# and closes each session some time after it finishes. Runs from the launchd job that install.sh writes.
 set -uo pipefail
 zmodload zsh/datetime
 
