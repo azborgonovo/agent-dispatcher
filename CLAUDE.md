@@ -23,4 +23,7 @@ This repository is public. Never commit data that belongs to a person, a team, o
 - In tracked files, use placeholders, such as `my-group`, `review-bot`, `PROJ`, `gitlab.example`, and `~/code/agent-dispatcher`.
 - Before you commit, read the staged diff. If you find a real value, replace it with a placeholder.
 
-The copyright line in `LICENSE` is the only exception.
+There are two exceptions:
+
+- The copyright line in `LICENSE`.
+- Links to the public repositories of the owner on `github.com/azborgonovo`, such as `ai-skills`.
