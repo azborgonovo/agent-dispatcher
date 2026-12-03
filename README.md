@@ -1,6 +1,6 @@
 # agent-dispatcher
 
-agent-dispatcher starts a Claude Code session for each new event in GitLab or Jira. Each session runs one of your skills on one merge request (MR) or one Jira work item. A skill is a saved prompt that Claude runs as a slash command. You find the sessions in Orca, and you read or answer them there.
+agent-dispatcher watches GitLab and Jira, and starts a Claude Code session in Orca for each new event. Each session runs one of your skills on one merge request (MR) or one Jira work item. A skill is a saved prompt that Claude runs as a slash command. You find the sessions in Orca, and you read or answer them there.
 
 ## What it does
 
@@ -18,30 +18,9 @@ For each new event, the dispatcher starts a session with the skill. When the ses
 
 An MR or a work item has at most one session at a time. The dispatcher does not start a session for an MR that has your own uncommitted work.
 
-## Choices and requirements
-
-The project makes these choices. Some of them are fixed, and you can replace the others:
-
-| Part | Choice | Can you replace it? |
-|---|---|---|
-| Operating system | macOS, with launchd for the schedule and `osascript` for notifications | No. |
-| Shell | zsh | No. |
-| Code host | GitLab, through `glab`. The watchers read MRs, pipelines, and To-Do items from the GitLab API. | No. |
-| Work tracker | Jira, through `twg`. Only the triage watcher uses it. | You can turn the triage watcher off. |
-| Session runner | Orca. `runner.sh` holds every call to Orca. | Yes. Write your own `runner.sh`. |
-| Agent | Claude Code. The Orca runner starts `claude`, and a `claude -p` call decides whether a session finished. | Partly. Your own runner can start another agent. With `OUTCOME_PATTERN`, the dispatcher does not call `claude -p`. |
-| Skills | The defaults name skills that this repository does not contain. | Yes. Set the command keys to your own skills. |
-| Clones | Each GitLab project has a clone at `GITLAB_ROOT/<project path>`. | Yes. Set `GITLAB_ROOT` and `GITLAB_GROUP`. |
-
-[CONFIGURATION.md](docs/CONFIGURATION.md#use-your-own-tools) explains how to replace each part.
-
-You need these tools:
-
-- `orca`, `claude`, `glab`, `jq`, and `git`.
-- `twg`, for the triage watcher only.
-- `glab` and `twg` must be logged in.
-
 ## Get started
+
+You need macOS and the tools in [Choices and requirements](docs/CONFIGURATION.md#choices-and-requirements).
 
 1. Clone this repository to `~/code/agent-dispatcher`.
 
@@ -70,7 +49,7 @@ The first run of each watcher records the current events as handled, and it star
 
 ## Documentation
 
-- [Configuration](docs/CONFIGURATION.md): every configuration key, and how to use your own runner, skills, and review bot.
+- [Configuration](docs/CONFIGURATION.md): the choices and requirements, every configuration key, and how to use your own runner, skills, and review bot.
 - [Operations](docs/OPERATIONS.md): how to turn watchers on and off, run an event again, stop the job, and fix problems.
 - [Architecture](docs/ARCHITECTURE.md): how the watchers, sessions, locks, and state files work.
 - [Contributing](docs/CONTRIBUTING.md): how to run the tests and change the code.

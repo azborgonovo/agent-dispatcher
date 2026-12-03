@@ -1,5 +1,30 @@
 # Configuration
 
+## Choices and requirements
+
+The project makes these choices. Some of them are fixed, and you can replace the others:
+
+| Part | Choice | Can you replace it? |
+|---|---|---|
+| Operating system | macOS, with launchd for the schedule and `osascript` for notifications | No. |
+| Shell | zsh | No. |
+| Code host | GitLab, through `glab`. The watchers read MRs, pipelines, and To-Do items from the GitLab API. | No. |
+| Work tracker | Jira, through `twg`. Only the triage watcher uses it. | You can turn the triage watcher off. |
+| Session runner | Orca. `runner.sh` holds every call to Orca. | Yes. Write your own `runner.sh`. |
+| Agent | Claude Code. The Orca runner starts `claude`, and a `claude -p` call decides whether a session finished. | Partly. Your own runner can start another agent. With `OUTCOME_PATTERN`, the dispatcher does not call `claude -p`. |
+| Skills | The defaults name skills that this repository does not contain. | Yes. Set the command keys to your own skills. |
+| Clones | Each GitLab project has a clone at `GITLAB_ROOT/<project path>`. | Yes. Set `GITLAB_ROOT` and `GITLAB_GROUP`. |
+
+[Use your own tools](#use-your-own-tools) explains how to replace each part.
+
+You need these tools:
+
+- `orca`, `claude`, `glab`, `jq`, and `git`.
+- `twg`, for the triage watcher only.
+- `glab` and `twg` must be logged in.
+
+## Configuration files
+
 The configuration is in two files:
 
 - `automations.conf` holds the defaults. Git tracks this file.

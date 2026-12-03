@@ -58,7 +58,7 @@ Put each topic in its document:
 |---|---|
 | What the tool is, and how to start | `README.md` |
 | How the dispatcher works | `docs/ARCHITECTURE.md` |
-| Configuration keys and replaceable tools | `docs/CONFIGURATION.md` |
+| Choices, requirements, configuration keys, and replaceable tools | `docs/CONFIGURATION.md` |
 | Procedures and troubleshooting | `docs/OPERATIONS.md` |
 | Tests and conventions | `docs/CONTRIBUTING.md` |
 
