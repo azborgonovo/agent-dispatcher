@@ -1,0 +1,86 @@
+# Configuration
+
+The configuration is in two files:
+
+- `automations.conf` holds the defaults. Git tracks this file.
+- `automations.local.conf` holds your own values for `GITLAB_GROUP`, `BOT_USERNAME`, `BOT_SUMMARY_MARKER` and `TRIAGE_JQL`. Git ignores this file.
+
+The dispatcher reads both files on every poll, so a change applies from the next poll. The values in `automations.local.conf` replace the values in `automations.conf`.
+
+To make `automations.local.conf`, copy `automations.local.conf.example`.
+
+## Keys
+
+| Key | Use |
+|---|---|
+| `ENABLE_*` | `1` turns a watcher on, `0` turns it off. |
+| `MAX_RUNNING` | The maximum number of sessions at work at the same time. |
+| `CLOSE_AFTER_IDLE_MIN` | The minutes that a finished session stays open in Orca. |
+| `KEEP_OPEN` | The kinds of sessions that never close: `review`, `rebase`, `fix`, `address`, `triage`. |
+| `JOB_TIMEOUT_MIN` | The minutes of work after which a session sends a notification. |
+| `ADDRESS_MAX_PER_DAY` | The maximum number of address sessions for one MR in one day. |
+| `FIX_MAX_PER_DAY` | The maximum number of pipeline fix sessions for one MR in one day. |
+| `BLOCKED_NOTIFY_MIN` | The minutes that an MR waits for your work on its branch before the dispatcher sends a notification. |
+| `SETTLE_MIN` | The minutes of silence from a reviewer before the review counts. |
+| `REVIEW_MIN_THREADS` | The number of unresolved threads from one person that counts as a review. |
+| `BOT_SUMMARY_MARKER` | The text at the start of the bot summary note. |
+| `BOT_USERNAME` | The GitLab user name of the review bot. |
+| `AUTOMATIONS_WORKTREE` | The worktree where the sessions start. |
+| `GITLAB_ROOT` | The folder that holds the GitLab clones. |
+| `GITLAB_GROUP` | The top-level GitLab group. The dispatcher removes it from a project path to find the clone in `GITLAB_ROOT`. |
+| `TRIAGE_JQL` | The Jira query for the work items to triage. |
+| `PR_REVIEW_COMMAND`, `TRIAGE_COMMAND`, `STEP_COMMANDS` | The prompt that starts the skill of each watcher. `{url}` is the URL of the MR or work item. |
+| `UNCHAINABLE_STEPS` | The MR steps whose skill must run alone, for example because the skill sets `disable-model-invocation`. |
+| `TRIAGE_DONE_MARKER` | The text that your triage skill writes in its Jira comment. It must not contain a double quote. |
+| `OUTCOME_PATTERN` | An extended regular expression for the status line of your skills. Its first group captures `done`, `needs-input` or `failed`. Empty by default. |
+| `OUTCOME_MODEL` | The model of the call that decides whether a session finished. |
+| `OUTCOME_PROMPT_FILE` | The instructions for that call. |
+
+The dispatcher starts no session if a command has no `{url}`, or if the marker or the prompt file is not usable. It logs the reason.
+
+## Use your own tools
+
+The dispatcher depends on four tools that you can replace. Each one has a contract that the dispatcher owns.
+
+### Runner
+
+`runner.sh` holds every call to Orca. To use another runner, such as tmux, write a `runner.sh` with these functions:
+
+| Function | Contract |
+|---|---|
+| `runner_ready` | Returns 0 when the runner works, 1 when it is not reachable, and 2 when its answer has an unknown shape. Prints the reason. |
+| `session_start <worktree> <prompt>` | Starts an agent with the prompt and prints a handle. Returns 1 when the start fails, and 2 when it starts without a handle. |
+| `session_state <handle>` | Prints `working`, `waiting`, `idle`, `gone` or `unknown`. Print `gone` only when the session no longer exists, because `gone` releases the lock. |
+| `session_tail <handle> <limit>` | Prints the last lines of the session, at most `<limit>`. |
+| `session_close <handle>` | Closes the session. |
+| `agent_idle_minutes_in <worktree>` | Prints the minutes since the last output of an agent in the worktree, or nothing when no agent runs there. |
+
+When `runner_ready` returns 2, or `session_start` returns 2, the dispatcher writes `state/runner-broken`, sends one notification, and starts no more sessions. To start sessions again, fix `runner.sh`, then delete the file.
+
+### Skills
+
+Set the command keys to the skills that you use.
+
+If your skills end with a status line, set `OUTCOME_PATTERN`. For example, for a last line `AUTOMATION-STATUS: done`:
+
+```sh
+OUTCOME_PATTERN='AUTOMATION-STATUS: (done|needs-input|failed)'
+```
+
+Do not anchor the pattern at the start of the line. The terminal shows a marker or spaces before the text of the agent.
+
+If your skills have no status line, edit `outcome-prompt.txt` to fit the final messages of your skills.
+
+### Review bot
+
+The address-comments watcher expects these things from the bot `BOT_USERNAME`:
+
+- The bot posts one summary note for each review.
+- The body of the note starts with `BOT_SUMMARY_MARKER`.
+- The bot edits the note for less than `SETTLE_MIN` minutes.
+
+If the bot posts notes but no note matches the marker, you get one notification for each MR.
+
+### Clones
+
+The update-branch, fix-pipeline and address-comments watchers look for your own work on the branch of an MR. They expect the clone of a project at `GITLAB_ROOT/<project path without GITLAB_GROUP>`. If no clone exists, the dispatcher treats the MR as free of your work.

@@ -1,0 +1,74 @@
+# Operations
+
+This document gives the procedures to run the dispatcher day to day. For the first installation, see the [README](../README.md#get-started).
+
+## Turn on a watcher
+
+1. Set its `ENABLE_*` key to `1` in `automations.conf`.
+
+The first poll after that records the current events as handled and starts no sessions. From the second poll, the watcher starts a session for each new event.
+
+## Turn a watcher on again after a pause
+
+1. Delete the file of the watcher in `state/seen/`.
+2. Set its `ENABLE_*` key to `1`.
+
+If you keep the file, the watcher starts sessions for all the events from the pause.
+
+## Run a watcher again on one event
+
+1. Open the file of the watcher in `state/seen/`.
+2. Delete the line of the event.
+
+   For update-branch, the line is `<project id>-<MR iid>-<commit sha>`. For fix-pipeline, the line is `<project id>-<MR iid>-<pipeline id>`.
+
+3. Wait for the next poll, or run `./dispatcher.sh`.
+
+## Install the launchd job
+
+1. Link the plist into `~/Library/LaunchAgents/`:
+
+   ```sh
+   ln -s ~/code/agent-dispatcher/local.automations.plist ~/Library/LaunchAgents/
+   ```
+
+2. Load the job:
+
+   ```sh
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.automations.plist
+   ```
+
+## Apply a change to the plist
+
+1. Stop the job:
+
+   ```sh
+   launchctl bootout gui/$(id -u)/local.automations
+   ```
+
+2. Load the job again with the `bootstrap` command from the previous procedure.
+
+A change to `automations.conf` or `dispatcher.sh` needs no reload.
+
+## Stop all the automations
+
+1. Stop the job with the `bootout` command.
+
+The open sessions stay in Orca.
+
+## Troubleshooting
+
+An empty log is normal. The dispatcher writes a log line only for these events:
+
+- A session starts, finishes, needs you, or closes.
+- The dispatcher skips an event.
+- An MR waits too long.
+- A watcher runs for the first time.
+- An error occurs.
+
+If the dispatcher does not work as you expect, use these points:
+
+- If Orca does not run, the dispatcher stops and tries again on the next poll.
+- If no session starts and `state/runner-broken` exists, read the file. It holds the Orca answer that `runner.sh` did not understand.
+- To see the result of the last run, use `launchctl print gui/$(id -u)/local.automations`, and read `last exit code`.
+- The dispatcher needs `orca`, `glab`, `twg`, `jq`, `git`, and `claude` in the `PATH` of the plist.
