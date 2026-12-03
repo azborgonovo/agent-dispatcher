@@ -3,13 +3,14 @@
 
 # Returns 1 when the runtime is unreachable, and 2 when `orca status` lacks a field that this file reads.
 runner_ready() {
-  local out
+  local out reachable
   out=$(orca status --json 2>/dev/null) || { print -r -- "Orca runtime not reachable"; return 1; }
-  if ! jq -e '.result.runtime | has("reachable")' <<< "$out" >/dev/null 2>&1; then
-    print -r -- "orca status has no .result.runtime.reachable"
-    return 2
-  fi
-  jq -e '.result.runtime.reachable == true' <<< "$out" >/dev/null || { print -r -- "Orca runtime not reachable"; return 1; }
+  reachable=$(jq -r '.result.runtime | if has("reachable") then .reachable == true else "missing" end' <<< "$out" 2>/dev/null)
+  case $reachable in
+    true) ;;
+    false) print -r -- "Orca runtime not reachable"; return 1 ;;
+    *) print -r -- "orca status has no .result.runtime.reachable"; return 2 ;;
+  esac
 }
 
 # Prints the handle of the new session. Returns 1 when the launch fails, and 2 when it succeeds
@@ -38,15 +39,13 @@ session_start() {
 session_state() {
   local out state
   out=$(orca terminal show --terminal "$1" --json 2>/dev/null)
-  if [[ $(jq -r '.error.code // empty' <<< "$out" 2>/dev/null) == terminal_handle_stale ]]; then
-    print gone
-    return
-  fi
   # Orca keeps a record of a closed terminal for some time, with an exit cause.
-  state=$(jq -r '.result.terminal // empty
-    | if .connected == false or .exitCause != null then "gone"
-      elif .agentWait != null then "waiting"
-      else "alive" end' <<< "$out" 2>/dev/null)
+  state=$(jq -r 'if .error.code == "terminal_handle_stale" then "gone"
+    else .result.terminal // empty
+      | if .connected == false or .exitCause != null then "gone"
+        elif .agentWait != null then "waiting"
+        else "alive" end
+    end' <<< "$out" 2>/dev/null)
   if [[ $state != alive ]]; then
     print -r -- "${state:-unknown}"
     return

@@ -1,10 +1,5 @@
 source ${0:A:h}/lib.zsh
 
-screen() {
-  local lines=$(jq -nc '$ARGS.positional' --args "$@")
-  orca_answer terminal-read "{\"ok\": true, \"result\": {\"terminal\": {\"tail\": $lines}}}"
-}
-
 test_status_line_decides_without_a_model_call() {
   OUTCOME_PATTERN='^STATUS: ([a-z-]+)$'
   screen "Rebased the branch." "STATUS: done" "❯"
@@ -42,8 +37,7 @@ test_failed_classifier_call_needs_input() {
 test_reap_logs_what_decided() {
   OUTCOME_PATTERN='^STATUS: ([a-z-]+)$'
   make_job mr-1-1 rebase
-  terminal_show '{"connected": true, "exitCause": null}'
-  orca_answer terminal-wait '{"ok": true}'
+  idle_terminal
   screen "STATUS: failed"
   reap
   assert_eq "$(job_field mr-1-1 needs_input)" true

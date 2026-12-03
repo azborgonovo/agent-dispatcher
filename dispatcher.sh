@@ -21,7 +21,7 @@ BLOCKED="$STATE/blocked"
 mkdir -p "$JOBS" "$SEEN" "$TRANSCRIPTS" "$RUNS" "$BLOCKED"
 
 now() { strftime "$1" $EPOCHSECONDS; }
-log() { print -r -- "$(now '%F %T') $*"; }
+log() { local ts; strftime -s ts '%F %T' $EPOCHSECONDS; print -r -- "$ts $*"; }
 notify() { osascript -e "display notification \"$2\" with title \"$1\"" >/dev/null 2>&1 || true; }
 mark_seen() { print -rl -- "${@:2}" >> "$SEEN/$1"; }
 
@@ -57,7 +57,7 @@ config_error() {
       "${(@kv)STEP_COMMANDS}"; do
     [[ $value == *'{url}'* ]] || { print -r -- "the command for $name has no {url}"; return; }
   done
-  for name in rebase fix address; do
+  for name in ${(k)STEP_WATCHER}; do
     [[ -n ${STEP_COMMANDS[$name]:-} ]] || { print -r -- "STEP_COMMANDS has no command for $name"; return; }
   done
   [[ -n $TRIAGE_DONE_MARKER && $TRIAGE_DONE_MARKER != *'"'* ]] \
@@ -65,7 +65,7 @@ config_error() {
   [[ -r $OUTCOME_PROMPT_FILE ]] || print -r -- "OUTCOME_PROMPT_FILE $OUTCOME_PROMPT_FILE cannot be read"
 }
 
-set_field() { jq --arg k "$2" --argjson v "$3" '.[$k] = $v' "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
+update_job() { jq --argjson now $EPOCHSECONDS "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
 
 # A job file is also the lock for its MR or work item: one session per target at a time.
 # A finished session that closes on its own gives up the lock to the next job.
@@ -89,7 +89,7 @@ can_launch() {
   local lock=$1 repo=$2
   # Skills fetch into the clone while they set up their worktree, and parallel fetches collide.
   { [[ ! -e $JOBS/$lock.json ]] || closable "$JOBS/$lock.json"; } \
-    && [[ -z ${launched_repo[$repo]:-} ]] && (( RUNNING < MAX_RUNNING ))
+    && [[ -z $repo || -z ${launched_repo[$repo]:-} ]] && (( RUNNING < MAX_RUNNING ))
 }
 
 refresh_worktree() {
@@ -115,14 +115,13 @@ launch() {
 
   jq -n --arg kind "$kind" --arg url "$url" --arg handle "$handle" --argjson started $EPOCHSECONDS \
     '{kind: $kind, url: $url, handle: $handle, started: $started, idle_since: null, notified: false}' > "$JOBS/$lock.json"
-  launched_repo[$repo]=1
+  [[ -n $repo ]] && launched_repo[$repo]=1
   (( RUNNING += 1 ))
   log "Started $kind for $url"
   notify "Claude $kind started" "$url"
 }
 
 load_assigned() {
-  [[ -n ${ASSIGNED:-} ]] && return
   ASSIGNED=$(glab api --paginate "merge_requests?scope=assigned_to_me&state=opened&per_page=100" \
     | jq -s -c 'add // []')
 }
@@ -156,7 +155,7 @@ branch_busy() {
 # Notifies one time when an MR with new events stays blocked by branch_busy for BLOCKED_NOTIFY_MIN.
 # The file of the MR holds the time that the block started and whether the notification went out.
 waiting() {
-  local mr=$1 url=$2 file="$BLOCKED/$1" since notified
+  local url=$2 file="$BLOCKED/$1" since notified
   [[ -f $file ]] || print -r -- "$EPOCHSECONDS 0" > "$file"
   read -r since notified < "$file"
   (( ! notified && EPOCHSECONDS - since >= BLOCKED_NOTIFY_MIN * 60 )) || return 0
@@ -188,22 +187,27 @@ behind_target() {
 
 # Each row: key, project id, iid, url, project path, source branch.
 row() { print -r -- ${(pj:\t:)@}; }
+add_row() { ROWS+=${(pj:\t:)@}$'\n'; }
 mr_fields='[.project_id, .iid, .web_url, (.references.full | sub("!.*"; "")), .source_branch]'
 
+# update_rows and pipeline_rows put their rows in ROWS, not on stdout: in a subshell, the
+# detail and merge_method caches would not last until the next call.
 update_rows() {
   local sha flagged pid iid url project branch
+  ROWS=
   while IFS=$'\t' read -r -u 3 sha flagged pid iid url project branch; do
     [[ $flagged == true ]] || behind_target "$pid" "$iid" || continue
-    row "$pid-$iid-$sha" "$pid" "$iid" "$url" "$project" "$branch"
+    add_row "$pid-$iid-$sha" "$pid" "$iid" "$url" "$project" "$branch"
   done 3< <(jq -r ".[] | [.sha, (.detailed_merge_status == \"need_rebase\" or .has_conflicts)] + $mr_fields | @tsv" <<< "$ASSIGNED")
 }
 
 pipeline_rows() {
   local pid iid url project branch pipeline
+  ROWS=
   while IFS=$'\t' read -r -u 3 pid iid url project branch; do
     mr_detail "$pid" "$iid" || continue
     pipeline=$(jq -r 'select(.head_pipeline.status == "failed") | .head_pipeline.id' <<< "${detail[$pid-$iid]}")
-    [[ -z $pipeline ]] || row "$pid-$iid-$pipeline" "$pid" "$iid" "$url" "$project" "$branch"
+    [[ -z $pipeline ]] || add_row "$pid-$iid-$pipeline" "$pid" "$iid" "$url" "$project" "$branch"
   done 3< <(jq -r ".[] | $mr_fields | @tsv" <<< "$ASSIGNED")
 }
 
@@ -261,7 +265,7 @@ address_rows() {
         (add // []) as $threads
         | ($threads | map(.notes[] | select(.system | not))) as $notes
         | ($notes | map(select(.author.username == $bot))) as $bot_notes
-        | ($notes | map(select(.author.username == $bot and (.body | startswith($marker)))) | max_by(.updated_at)
+        | ($bot_notes | map(select(.body | startswith($marker))) | max_by(.updated_at)
             | select(. != null and (.updated_at | quiet)) | row("bot-\(.id)-\(.updated_at)")),
           ($threads | map(.notes[0] | select(.resolvable and (.resolved | not) and (.system | not)
                 and .author.username != $bot and .author.username != $me and ($seen[.id | tostring] | not)))
@@ -354,10 +358,10 @@ watch_mrs() {
   load_assigned || return
 
   if (( ENABLE_UPDATE_BRANCH )); then
-    rows=$(update_rows) && collect rebase "$rows"
+    update_rows && collect rebase "$ROWS"
   fi
   if (( ENABLE_FIX_PIPELINE )); then
-    rows=$(pipeline_rows) && collect fix "$rows"
+    pipeline_rows && collect fix "$ROWS"
   fi
   if (( ENABLE_ADDRESS_COMMENTS )); then
     if me=$(glab api user | jq -r '.username') && rows=$(address_rows "$me"); then
@@ -414,17 +418,18 @@ jira_issues() {
 }
 
 watch_triage() {
-  local rows triaged key url
+  local rows key url
+  local -a triaged
   rows=$(jira_issues "$TRIAGE_JQL") || return
   # JQL cannot exclude comment text, because `!~` matches any issue with one comment that lacks it.
-  triaged=$(jira_issues "($TRIAGE_JQL) AND comment ~ \"\\\"$TRIAGE_DONE_MARKER\\\"\"" | cut -f1) || return
+  triaged=(${(f)"$(jira_issues "($TRIAGE_JQL) AND comment ~ \"\\\"$TRIAGE_DONE_MARKER\\\"\"" | cut -f1)"}) || return
 
   while IFS=$'\t' read -r -u 3 key url; do
-    if grep -qxF -- "$key" <<< "$triaged"; then
+    if (( ${triaged[(Ie)$key]} )); then
       mark_seen triage "$key"
       continue
     fi
-    launch triage "jira-$key" "jira-$key" "$url" "$(fill_url "$TRIAGE_COMMAND" "$url")" && mark_seen triage "$key"
+    launch triage "jira-$key" "" "$url" "$(fill_url "$TRIAGE_COMMAND" "$url")" && mark_seen triage "$key"
   done 3< <(new_rows triage "$rows")
 }
 
@@ -432,7 +437,7 @@ watch_triage() {
 # on its MR or work item until then. It does not count toward MAX_RUNNING.
 needs_you() {
   local f=$1 kind=$2 url=$3 reason=${4:-a tool waits for you}
-  jq --argjson now $EPOCHSECONDS '.needs_input = true | .idle_since //= $now' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  update_job "$f" '.needs_input = true | .idle_since //= $now'
   log "The $kind session for $url needs you: $reason"
   notify "Claude $kind needs you" "$url"
 }
@@ -464,11 +469,11 @@ session_outcome() {
 unknown_state() {
   local f=$1 kind=$2 url=$3 since=$4 notified=$5
   if (( ! since )); then
-    set_field "$f" unknown_since $EPOCHSECONDS
+    update_job "$f" '.unknown_since = $now'
     log "Could not read the state of the $kind session for $url, trying again on the next poll"
   elif (( EPOCHSECONDS - since > JOB_TIMEOUT_MIN * 60 )) && [[ $notified == false ]]; then
     notify "Claude $kind session unknown" "$url: the runner gave no state for $JOB_TIMEOUT_MIN min"
-    set_field "$f" unknown_notified true
+    update_job "$f" '.unknown_notified = true'
   fi
 }
 
@@ -491,7 +496,7 @@ reap() {
         unknown_state "$f" "$kind" "$url" "$unknown_since" "$unknown_notified"
         continue ;;
     esac
-    (( unknown_since )) && { set_field "$f" unknown_since null; set_field "$f" unknown_notified false; }
+    (( unknown_since )) && update_job "$f" '.unknown_since = null | .unknown_notified = false'
     [[ $needs_input == true ]] && continue
 
     if [[ $state == waiting ]]; then
@@ -500,10 +505,10 @@ reap() {
     fi
 
     if [[ $state == working ]]; then
-      (( idle_since )) && set_field "$f" idle_since null
+      (( idle_since )) && update_job "$f" '.idle_since = null'
       if (( EPOCHSECONDS - started > JOB_TIMEOUT_MIN * 60 )) && [[ $notified == false ]]; then
         notify "Claude $kind still running" "$url"
-        set_field "$f" notified true
+        update_job "$f" '.notified = true'
       fi
       continue
     fi
@@ -514,13 +519,13 @@ reap() {
         needs_you "$f" "$kind" "$url" "$outcome, by the $decided_by"
         continue
       fi
-      set_field "$f" idle_since $EPOCHSECONDS
+      update_job "$f" '.idle_since = $now'
       log "The $kind session for $url finished, by the $decided_by"
       notify "Claude $kind finished" "$url"
       continue
     fi
-    # The job file stays until you close the terminal, so it keeps the MR locked while you review.
-    (( ${KEEP_OPEN[(Ie)$kind]} )) && continue
+    # The job file of a KEEP_OPEN kind stays until you close the terminal, so it keeps the MR locked while you review.
+    closable "$f" || continue
     (( EPOCHSECONDS - idle_since < CLOSE_AFTER_IDLE_MIN * 60 )) && continue
 
     close_job "$f"

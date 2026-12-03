@@ -9,6 +9,16 @@ terminal_show() {
   orca_answer terminal-show "{\"ok\": true, \"result\": {\"terminal\": $1}}"
 }
 
+idle_terminal() {
+  terminal_show '{"connected": true, "exitCause": null}'
+  orca_answer terminal-wait '{"ok": true}'
+}
+
+screen() {
+  local lines=$(jq -nc '$ARGS.positional' --args "$@")
+  orca_answer terminal-read "{\"ok\": true, \"result\": {\"terminal\": {\"tail\": $lines}}}"
+}
+
 make_job() {
   local lock=$1 kind=$2 extra=${3:-'{}'}
   jq -n --arg kind "$kind" --argjson started $EPOCHSECONDS --argjson extra "$extra" \

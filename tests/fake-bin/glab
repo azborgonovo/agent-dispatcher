@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Answers `glab api <path>` from $FAKE_ORCA/glab/<path>.json, with the query removed and / as _.
-# Without an answer file, it prints an empty list.
+# Without an answer file, it prints an empty list. Each path goes to $FAKE_ORCA/glab-calls.
 p=${${@[-1]}%%\?*}
+print -r -- "$p" >> "$FAKE_ORCA/glab-calls"
 f="$FAKE_ORCA/glab/${p//\//_}.json"
 [[ -f $f ]] && cat "$f" || print -r -- '[]'

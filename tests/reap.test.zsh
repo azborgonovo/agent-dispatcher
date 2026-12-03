@@ -26,9 +26,8 @@ test_permission_prompt_needs_you() {
 
 test_finished_session_becomes_idle() {
   make_job mr-1-1 rebase
-  terminal_show '{"connected": true, "exitCause": null}'
-  orca_answer terminal-wait '{"ok": true}'
-  orca_answer terminal-read '{"ok": true, "result": {"terminal": {"tail": ["Done."]}}}'
+  idle_terminal
+  screen "Done."
   FAKE_CLAUDE_REPLY=DONE reap
   [[ $(job_field mr-1-1 idle_since) != null ]] || fail "idle_since not set"
   assert_contains "$DATA_DIR/notifications" "finished"
@@ -36,18 +35,16 @@ test_finished_session_becomes_idle() {
 
 test_question_needs_you() {
   make_job mr-1-1 rebase
-  terminal_show '{"connected": true, "exitCause": null}'
-  orca_answer terminal-wait '{"ok": true}'
-  orca_answer terminal-read '{"ok": true, "result": {"terminal": {"tail": ["Which one?"]}}}'
+  idle_terminal
+  screen "Which one?"
   FAKE_CLAUDE_REPLY=INPUT reap
   assert_eq "$(job_field mr-1-1 needs_input)" true
 }
 
 test_idle_session_closes_after_the_delay() {
   make_job mr-1-1 rebase "{\"idle_since\": $(( EPOCHSECONDS - CLOSE_AFTER_IDLE_MIN * 60 - 1 ))}"
-  terminal_show '{"connected": true, "exitCause": null}'
-  orca_answer terminal-wait '{"ok": true}'
-  orca_answer terminal-read '{"ok": true, "result": {"terminal": {"tail": ["line one"]}}}'
+  idle_terminal
+  screen "line one"
   orca_answer terminal-close '{"ok": true}'
   reap
   assert_missing "$JOBS/mr-1-1.json"
@@ -57,8 +54,7 @@ test_idle_session_closes_after_the_delay() {
 
 test_kept_open_session_stays_after_the_delay() {
   make_job mr-1-1 address "{\"idle_since\": $(( EPOCHSECONDS - CLOSE_AFTER_IDLE_MIN * 60 - 1 ))}"
-  terminal_show '{"connected": true, "exitCause": null}'
-  orca_answer terminal-wait '{"ok": true}'
+  idle_terminal
   reap
   assert_exists "$JOBS/mr-1-1.json"
 }
