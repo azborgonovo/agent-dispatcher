@@ -67,8 +67,9 @@ session_tail() {
   orca terminal read --terminal "$1" --limit "$2" --json 2>/dev/null | jq -r '.result.terminal.tail[]?'
 }
 
+# Without --tab, Orca keeps the tab and a resumable agent session after the terminal stops.
 session_close() {
-  orca terminal close --terminal "$1" --json >/dev/null 2>&1
+  orca terminal close --terminal "$1" --tab --json >/dev/null 2>&1
 }
 
 # Prints the minutes since the last output of an agent terminal in the worktree, or nothing

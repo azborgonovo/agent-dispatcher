@@ -48,8 +48,15 @@ test_idle_session_closes_after_the_delay() {
   orca_answer terminal-close '{"ok": true}'
   reap
   assert_missing "$JOBS/mr-1-1.json"
-  assert_contains "$FAKE_ORCA/calls" "terminal close --terminal term_1"
   assert_contains $TRANSCRIPTS/mr-1-1-*.txt "line one"
+}
+
+test_closing_a_session_closes_its_whole_tab() {
+  make_job mr-1-1 rebase "{\"idle_since\": $(( EPOCHSECONDS - CLOSE_AFTER_IDLE_MIN * 60 - 1 ))}"
+  idle_terminal
+  orca_answer terminal-close '{"ok": true}'
+  reap
+  assert_contains "$FAKE_ORCA/calls" "terminal close --terminal term_1 --tab"
 }
 
 test_kept_open_session_stays_after_the_delay() {

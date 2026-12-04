@@ -77,7 +77,7 @@ The dispatcher depends on four tools that you can replace. Each one has a contra
 | `session_start <worktree> <prompt>` | Starts an agent with the prompt and prints a handle. Returns 1 when the start fails, and 2 when it starts without a handle. |
 | `session_state <handle>` | Prints `working`, `waiting`, `idle`, `gone` or `unknown`. Print `gone` only when the session no longer exists, because `gone` releases the lock. |
 | `session_tail <handle> <limit>` | Prints the last lines of the session, at most `<limit>`. |
-| `session_close <handle>` | Closes the session. |
+| `session_close <handle>` | Closes the session and its tab, so the runner keeps no resumable session. |
 | `agent_idle_minutes_in <worktree>` | Prints the minutes since the last output of an agent in the worktree, or nothing when no agent runs there. |
 
 When `runner_ready` returns 2, or `session_start` returns 2, the dispatcher writes `state/runner-broken`, sends one notification, and starts no more sessions. To start sessions again, fix `runner.sh`, then delete the file.
