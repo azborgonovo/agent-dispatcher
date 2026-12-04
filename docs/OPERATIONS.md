@@ -26,15 +26,33 @@ If you keep the file, the watcher starts sessions for all the events from the pa
 
 ## Install the launchd job
 
-1. In your clone, run the install script:
+1. In your clone, check the tools, the logins, and the runner:
+
+   ```sh
+   ./install.sh --check
+   ```
+
+2. If the check names a problem, fix it and run the check again.
+3. Run the install script:
 
    ```sh
    ./install.sh
    ```
 
+4. Make sure that the job runs, as [Make sure that the job runs](#make-sure-that-the-job-runs) describes.
+
 The script writes `~/Library/LaunchAgents/local.automations.plist` and loads the job. The plist runs `dispatcher.sh` from your clone, with a `PATH` that holds the folder of each required tool. If a tool is missing, the script stops and names it.
 
 If the job is already loaded, the script stops it and loads it again. If the plist is a symlink from an older installation, the script replaces it.
+
+## Make sure that the job runs
+
+The job runs once when it loads, and then every 5 minutes.
+
+1. Run `launchctl print gui/$(id -u)/local.automations`, and read `last exit code`. Expect `0`.
+2. Read the end of `logs/automations.log`. After the first run, expect one `First run of <watcher>` line for each enabled watcher.
+
+If the exit code is not `0`, or the log shows an error, see [Troubleshooting](#troubleshooting).
 
 ## Apply a change to the job
 

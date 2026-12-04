@@ -22,7 +22,7 @@ Each session runs in Orca, in the worktree `AUTOMATIONS_WORKTREE`. Before the fi
 | `outcome-prompt.txt` | The instructions for the model call that decides whether a session finished. |
 | `automations.conf` | The configuration. The dispatcher reads it on every poll, so a change applies from the next poll. |
 | `automations.local.conf` | Your own values. They replace the empty values in `automations.conf`. Git ignores this file. |
-| `install.sh` | Writes the launchd job into `~/Library/LaunchAgents/local.automations.plist`, with the paths of this clone, and loads it. |
+| `install.sh` | Writes the launchd job into `~/Library/LaunchAgents/local.automations.plist`, with the paths of this clone, and loads it. With `--check`, it checks the tools, the logins, and the runner, and loads nothing. |
 | `tests/` | The tests, with fake `orca`, `claude`, `glab` and `twg` commands. |
 | `logs/automations.log` | The log of the dispatcher. |
 | `logs/transcripts/` | The output of each session that the dispatcher closed. |

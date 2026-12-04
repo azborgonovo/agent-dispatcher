@@ -40,8 +40,7 @@ To do the setup yourself, follow these steps:
 4. Install the skills. For the defaults, install the `code-review`, `git-workflow`, and `planning` plugins from [ai-skills](https://github.com/azborgonovo/ai-skills#as-claude-code-plugins). For your own skills, set the command keys in `automations.local.conf`.
 5. In `automations.local.conf`, set `ENABLE_*` to `0` for each watcher that you do not want.
 6. Create the Orca worktree at `~/code/gitlab.automations`, or set `AUTOMATIONS_WORKTREE` to another worktree.
-7. Run `./install.sh`. It installs the launchd job, as [Install the launchd job](docs/OPERATIONS.md#install-the-launchd-job) describes.
-8. Read `logs/automations.log`.
+7. Install the launchd job, as [Install the launchd job](docs/OPERATIONS.md#install-the-launchd-job) describes. First run `./install.sh --check`, then `./install.sh`.
 
 The first run of each watcher records the current events as handled, and it starts no session. From the second run, each new event starts a session.
 

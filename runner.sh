@@ -1,6 +1,8 @@
 # The only file that calls Orca. dispatcher.sh depends on these functions and the states that
 # session_state prints, so another runner, such as tmux, can replace this file.
 
+RUNNER_TOOLS=(orca)
+
 # Returns 1 when the runtime is unreachable, and 2 when `orca status` lacks a field that this file reads.
 runner_ready() {
   local out reachable

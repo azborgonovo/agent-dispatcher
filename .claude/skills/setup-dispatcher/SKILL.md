@@ -25,13 +25,9 @@ In one command, run `launchctl print gui/$(id -u)/local.automations` and check w
 
 ### Check the requirements
 
-In one zsh command:
+Run `./install.sh --check`. It checks the tools, the logins, and the runner, and changes nothing. It requires `twg` only while `ENABLE_TRIAGE` is `1`.
 
-- Run `command -v` for each tool from [Choices and requirements](../../../docs/CONFIGURATION.md#choices-and-requirements), `twg` included.
-- Run `glab auth status`. If `twg` is installed, run its login check.
-- Source `runner.sh` and call `runner_ready`.
-
-If a required tool is missing or a login fails, tell the user what to install or which login to run, and stop. Suggest that they run an interactive login as `! <command>`. `twg` is required only for the triage watcher.
+If the check fails, tell the user what to install or which login to run, and stop. Suggest that they run an interactive login as `! <command>`. If only `twg` fails and the user does not want the triage watcher, keep `ENABLE_TRIAGE=0` for the configuration, and continue.
 
 ### Find the values
 
@@ -40,7 +36,7 @@ Discover each value first. When discovery finds nothing or finds more than one c
 | Key | How to find it |
 |---|---|
 | `GITLAB_ROOT`, `GITLAB_GROUP` | Look under the parent of this clone, `~/code`, `~/src`, and `~/dev`. In one command, find the `.git` folders two or three levels down, and print the `origin` URL of each. `GITLAB_ROOT` is the folder that holds the clones on the GitLab host of `glab`. `GITLAB_GROUP` is the first path segment that they share. The clones must match [Clones](../../../docs/CONFIGURATION.md#clones). |
-| `AUTOMATIONS_WORKTREE` | Run `orca worktree list`. The worktree must be a git checkout with an `origin/main`. If none fits, ask the user which repository the sessions start in. Then read `orca worktree create --help`, and create it after the user agrees. |
+| `AUTOMATIONS_WORKTREE` | Run `orca worktree list`. The worktree must match the `AUTOMATIONS_WORKTREE` row in [Keys](../../../docs/CONFIGURATION.md#keys). If none fits, ask the user which repository the sessions start in. Then read `orca worktree create --help`, and create it after the user agrees. |
 | `BOT_USERNAME`, `BOT_SUMMARY_MARKER` | Ask for the URL of an MR that the review bot reviewed. Then follow the steps in [Review bot](../../../docs/CONFIGURATION.md#review-bot). |
 | `TRIAGE_JQL` | Ask the user for the query. Run it once with `twg`, with a small result limit, and show the number of work items. The first run marks these work items as handled. |
 
@@ -59,11 +55,9 @@ Show the file to the user, with how you found each value. Ask once whether to wr
 
 ### Make sure that the job runs
 
-The job runs once at load. Do not run `dispatcher.sh` yourself, because it writes the state of the live job.
+Follow [Make sure that the job runs](../../../docs/OPERATIONS.md#make-sure-that-the-job-runs), with both reads in one command. Do not run `dispatcher.sh` yourself, because it writes the state of the live job.
 
-In one command, read `last exit code` from `launchctl print gui/$(id -u)/local.automations` and the end of `logs/automations.log`. Expect exit code 0 and one `First run of <watcher>` line for each enabled watcher.
-
-If the exit code is not 0 or the log shows an error, use [Troubleshooting](../../../docs/OPERATIONS.md#troubleshooting). Otherwise, tell the user that sessions start from the next new event, as [Turn on a watcher](../../../docs/OPERATIONS.md#turn-on-a-watcher) describes.
+If the job works, tell the user that sessions start from the next new event, as [Turn on a watcher](../../../docs/OPERATIONS.md#turn-on-a-watcher) describes.
 
 ## Adapt an installation
 
@@ -74,9 +68,7 @@ If the exit code is not 0 or the log shows an error, use [Troubleshooting](../..
 
 ### Write a runner for another tool
 
-Write `runner.sh` against the contract table in [Runner](../../../docs/CONFIGURATION.md#runner). Read the current `runner.sh` first as an example of each function.
-
-To check the new runner, call each function once on one test session. Then run `tests/run.zsh`. The tests use a fake `orca`, so a failure there means that `dispatcher.sh` changed, and not the runner.
+Write `runner.sh` against [Runner](../../../docs/CONFIGURATION.md#runner), and set its `RUNNER_TOOLS`. Read the current `runner.sh` first as an example of each function. Test the new runner as that section describes, then run `./install.sh --check`.
 
 ## Report
 

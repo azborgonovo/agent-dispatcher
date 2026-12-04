@@ -19,9 +19,12 @@ The project makes these choices. Some of them are fixed, and you can replace the
 
 You need these tools:
 
-- `orca`, `claude`, `glab`, `jq`, and `git`.
+- `claude`, `glab`, `jq`, and `git`.
+- The tools of the runner, in `RUNNER_TOOLS` of `runner.sh`. For the Orca runner, this is `orca`.
 - `twg`, for the triage watcher only.
 - `glab` and `twg` must be logged in.
+
+To check the tools, the logins, and the runner, run `./install.sh --check`. It changes nothing.
 
 ## Configuration files
 
@@ -50,7 +53,7 @@ To make `automations.local.conf`, copy `automations.local.conf.example`.
 | `REVIEW_MIN_THREADS` | The number of unresolved threads from one person that counts as a review. |
 | `BOT_SUMMARY_MARKER` | The text at the start of the bot summary note. |
 | `BOT_USERNAME` | The GitLab user name of the review bot. |
-| `AUTOMATIONS_WORKTREE` | The worktree where the sessions start. |
+| `AUTOMATIONS_WORKTREE` | The worktree where the sessions start. It must be a git checkout whose `origin` has a `main` branch. Before it starts sessions, the dispatcher moves the worktree to `origin/main`. |
 | `GITLAB_ROOT` | The folder that holds the GitLab clones. |
 | `GITLAB_GROUP` | The top-level GitLab group. The dispatcher removes it from a project path to find the clone in `GITLAB_ROOT`. |
 | `TRIAGE_JQL` | The Jira query for the work items to triage. |
@@ -69,7 +72,9 @@ The dispatcher depends on four tools that you can replace. Each one has a contra
 
 ### Runner
 
-`runner.sh` holds every call to Orca. To use another runner, such as tmux, write a `runner.sh` with these functions:
+`runner.sh` holds every call to Orca. To use another runner, such as tmux, write a `runner.sh` that sets `RUNNER_TOOLS` and has these functions.
+
+`RUNNER_TOOLS` lists the commands that the runner calls, for example `RUNNER_TOOLS=(tmux)`. `install.sh` requires them and puts their folders in the `PATH` of the job.
 
 | Function | Contract |
 |---|---|
@@ -77,8 +82,10 @@ The dispatcher depends on four tools that you can replace. Each one has a contra
 | `session_start <worktree> <prompt>` | Starts an agent with the prompt and prints a handle. Returns 1 when the start fails, and 2 when it starts without a handle. |
 | `session_state <handle>` | Prints `working`, `waiting`, `idle`, `gone` or `unknown`. Print `gone` only when the session no longer exists, because `gone` releases the lock. |
 | `session_tail <handle> <limit>` | Prints the last lines of the session, at most `<limit>`. |
-| `session_close <handle>` | Closes the session and its tab, so the runner keeps no resumable session. |
-| `agent_idle_minutes_in <worktree>` | Prints the minutes since the last output of an agent in the worktree, or nothing when no agent runs there. |
+| `session_close <handle>` | Closes the session and its tab, so the runner keeps no resumable session. When the close fails, it returns non-zero, and the dispatcher keeps the job and tries again on the next poll. |
+| `agent_idle_minutes_in <worktree>` | Prints the minutes since the last output of an agent in the worktree, or nothing when no agent runs there. When the runner gives no answer, it returns non-zero, and the dispatcher treats the worktree as free of agents. |
+
+`tests/run.zsh` uses a fake `orca` and the Orca `runner.sh`, so it does not test your runner. To test your runner, call each function once on one test session.
 
 When `runner_ready` returns 2, or `session_start` returns 2, the dispatcher writes `state/runner-broken`, sends one notification, and starts no more sessions. To start sessions again, fix `runner.sh`, then delete the file.
 
