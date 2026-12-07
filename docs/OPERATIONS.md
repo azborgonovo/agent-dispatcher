@@ -18,7 +18,7 @@ A finished session closes `CLOSE_AFTER_IDLE_MIN` minutes after it finishes. To c
 
 To close them without Claude, run `./close-finished.sh` in your clone. To close one session, add its job, for example `./close-finished.sh mr-12-34`.
 
-The script saves the output of each session to `logs/transcripts/`, as the poll does. It does not close a session that needs you, or a session of a kind in `KEEP_OPEN`. Close these sessions in Orca. If a poll runs, the script waits for at most 5 minutes.
+The script saves the output of each session to `logs/transcripts/`, as the poll does. It does not close a session that needs you, or a session of a kind in `KEEP_OPEN`, before `RELEASE_LOCK_AFTER_MIN` minutes without activity. Close these sessions in Orca. If a poll runs, the script waits for at most 5 minutes.
 
 ## Turn on a watcher
 

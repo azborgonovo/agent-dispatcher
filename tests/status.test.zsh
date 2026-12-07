@@ -20,9 +20,10 @@ test_permission_prompt_shows_needs_you() {
 
 test_idle_session_that_asked_you_shows_needs_you() {
   load_status
-  make_job mr-1-1 rebase "{\"idle_since\": $EPOCHSECONDS, \"needs_input\": true}"
+  make_job mr-1-1 rebase "{\"idle_since\": $(( EPOCHSECONDS - 600 )), \"needs_input\": true}"
   idle_terminal
   assert_eq "$(session mr-1-1 status)" "needs you"
+  assert_eq "$(session mr-1-1 detail)" "closes in $(( RELEASE_LOCK_AFTER_MIN - 10 )) min without activity"
 }
 
 test_answered_session_at_work_shows_working() {
@@ -52,7 +53,7 @@ test_finished_session_of_a_kept_kind_shows_kept_open() {
   load_status
   make_job mr-1-1 address "{\"idle_since\": $EPOCHSECONDS}"
   idle_terminal
-  assert_eq "$(session mr-1-1 detail)" "kept open"
+  assert_eq "$(session mr-1-1 detail)" "kept open, closes in $RELEASE_LOCK_AFTER_MIN min without activity"
 }
 
 test_closed_terminal_shows_gone() {

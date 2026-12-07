@@ -44,7 +44,8 @@ To make `automations.local.conf`, copy `automations.local.conf.example`.
 | `ENABLE_*` | `1` turns a watcher on, `0` turns it off. |
 | `MAX_RUNNING` | The maximum number of sessions at work at the same time. |
 | `CLOSE_AFTER_IDLE_MIN` | The minutes that a finished session stays open in Orca. |
-| `KEEP_OPEN` | The kinds of sessions that never close: `review`, `rebase`, `fix`, `address`, `triage`. |
+| `KEEP_OPEN` | The kinds of sessions that do not close after `CLOSE_AFTER_IDLE_MIN`: `review`, `rebase`, `fix`, `address`, `triage`. |
+| `RELEASE_LOCK_AFTER_MIN` | The minutes without activity after which a session that needs you, or a finished session of a kind in `KEEP_OPEN`, closes and releases its lock. `0` keeps it open until you close it. |
 | `JOB_TIMEOUT_MIN` | The minutes of work after which a session sends a notification. |
 | `ADDRESS_MAX_PER_DAY` | The maximum number of address sessions for one MR in one day. |
 | `FIX_MAX_PER_DAY` | The maximum number of pipeline fix sessions for one MR in one day. |

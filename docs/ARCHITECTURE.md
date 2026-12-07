@@ -148,9 +148,11 @@ On each poll, the dispatcher looks at every open session:
 | You closed the terminal. | It deletes the job file, and the lock on the MR or work item stops. |
 | Orca gives no usable answer about the session. | It keeps the job file and the lock, and asks again on the next poll. After `JOB_TIMEOUT_MIN` minutes, it sends one notification. |
 
-The dispatcher never closes a session of a kind in `KEEP_OPEN`. By default, this is the `/address-pr-comments` session, so you can review its changes. When you finish, close the terminal and remove the worktree yourself. Until then, no other session starts for that MR.
+The dispatcher does not close a finished session of a kind in `KEEP_OPEN` after `CLOSE_AFTER_IDLE_MIN`. By default, this is the `/address-pr-comments` session, so you can review its changes. When you finish, close the terminal and remove the worktree yourself. Until then, or until `RELEASE_LOCK_AFTER_MIN` passes, no other session starts for that MR.
 
-A session that needs you stays open until you close its terminal. Until then, it keeps the lock on its MR or work item. It does not count toward `MAX_RUNNING`.
+A session that needs you stays open until you answer or close its terminal. Until then, it keeps the lock on its MR or work item. It does not count toward `MAX_RUNNING`.
+
+A session that needs you, or a finished session of a kind in `KEEP_OPEN`, closes after `RELEASE_LOCK_AFTER_MIN` minutes without activity. The dispatcher saves its output to `logs/transcripts/` and sends one notification. As a result, a forgotten session does not block its MR or work item forever. A poll that sees the session at work starts the time again. Your uncommitted changes in the worktree of the MR stay, and they still keep the MR watchers away from the branch.
 
 `close-finished.sh` does the same check of the open sessions as a poll, but it closes a finished session at once, in place of after `CLOSE_AFTER_IDLE_MIN` minutes. It also closes a session that finished after the last poll.
 

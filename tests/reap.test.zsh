@@ -137,4 +137,49 @@ test_known_state_clears_unknown() {
   assert_eq "$(job_field mr-1-1 unknown_since)" null
 }
 
+test_session_that_needs_you_closes_after_the_release_time() {
+  make_job mr-1-1 rebase "{\"needs_input\": true, \"idle_since\": $(( EPOCHSECONDS - RELEASE_LOCK_AFTER_MIN * 60 - 1 ))}"
+  idle_terminal
+  screen "Which one?"
+  orca_answer terminal-close '{"ok": true}'
+  reap
+  assert_missing "$JOBS/mr-1-1.json"
+  assert_contains $TRANSCRIPTS/mr-1-1-*.txt "Which one?"
+  assert_contains "$DATA_DIR/notifications" "no activity for $RELEASE_LOCK_AFTER_MIN min"
+}
+
+test_session_that_needs_you_keeps_its_lock_before_the_release_time() {
+  make_job mr-1-1 rebase "{\"needs_input\": true, \"idle_since\": $(( EPOCHSECONDS - 60 ))}"
+  idle_terminal
+  reap
+  assert_exists "$JOBS/mr-1-1.json"
+  assert_not_contains "$FAKE_ORCA/calls" "terminal close"
+}
+
+test_answered_session_at_work_restarts_the_release_time() {
+  make_job mr-1-1 rebase "{\"needs_input\": true, \"idle_since\": $(( EPOCHSECONDS - RELEASE_LOCK_AFTER_MIN * 60 - 1 ))}"
+  terminal_show '{"connected": true, "exitCause": null}'
+  orca_answer terminal-wait '{"ok": false, "error": {"code": "timeout"}}' 1
+  reap
+  assert_exists "$JOBS/mr-1-1.json"
+  (( $(job_field mr-1-1 idle_since) >= EPOCHSECONDS - 5 )) || fail "idle_since not reset"
+}
+
+test_kept_open_session_closes_after_the_release_time() {
+  make_job mr-1-1 address "{\"idle_since\": $(( EPOCHSECONDS - RELEASE_LOCK_AFTER_MIN * 60 - 1 ))}"
+  idle_terminal
+  orca_answer terminal-close '{"ok": true}'
+  reap
+  assert_missing "$JOBS/mr-1-1.json"
+  assert_contains "$DATA_DIR/output" "Released the lock of the address session"
+}
+
+test_release_time_of_zero_keeps_the_lock() {
+  RELEASE_LOCK_AFTER_MIN=0
+  make_job mr-1-1 rebase "{\"needs_input\": true, \"idle_since\": 1}"
+  idle_terminal
+  reap
+  assert_exists "$JOBS/mr-1-1.json"
+}
+
 run_tests

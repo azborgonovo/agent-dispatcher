@@ -534,6 +534,17 @@ unknown_state() {
   fi
 }
 
+# A session that needs you, or a finished session of a KEEP_OPEN kind, holds the lock on its MR or
+# work item. After RELEASE_LOCK_AFTER_MIN without activity, it closes, so a forgotten session does not
+# block its MR forever. Activity that a poll sees resets the time.
+release_stale_lock() {
+  local f=$1 kind=$2 url=$3 idle_since=$4
+  (( RELEASE_LOCK_AFTER_MIN > 0 && EPOCHSECONDS - idle_since >= RELEASE_LOCK_AFTER_MIN * 60 )) || return 0
+  close_job "$f" || return 0
+  log "Released the lock of the $kind session for $url after $RELEASE_LOCK_AFTER_MIN min without activity"
+  notify "Claude $kind closed" "$url: no activity for $RELEASE_LOCK_AFTER_MIN min, transcript saved"
+}
+
 # Takes the minutes that a finished session stays open, and a job to look at in place of all of them.
 reap() {
   local close_after_min=${1:-$CLOSE_AFTER_IDLE_MIN} job=${2:-*}
@@ -556,7 +567,14 @@ reap() {
         continue ;;
     esac
     (( unknown_since )) && update_job "$f" '.unknown_since = null | .unknown_notified = false'
-    [[ $needs_input == true ]] && continue
+    if [[ $needs_input == true ]]; then
+      if [[ $state == working ]]; then
+        update_job "$f" '.idle_since = $now'
+      else
+        release_stale_lock "$f" "$kind" "$url" "$idle_since"
+      fi
+      continue
+    fi
 
     if [[ $state == waiting ]]; then
       needs_you "$f" "$kind" "$url"
@@ -584,7 +602,10 @@ reap() {
       notify "Claude $kind finished" "$url"
     fi
     # The job file of a KEEP_OPEN kind stays until you close the terminal, so it keeps the MR locked while you review.
-    closable "$f" || continue
+    if ! closable "$f"; then
+      release_stale_lock "$f" "$kind" "$url" "$idle_since"
+      continue
+    fi
     (( EPOCHSECONDS - idle_since < close_after_min * 60 )) && continue
 
     close_job "$f"

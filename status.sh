@@ -17,11 +17,11 @@ job_status() {
     working) print -r -- working ;;
     *)
       if [[ $needs_input == true ]]; then
-        print -r -- 'needs you'
+        print -r -- "needs you$(release_detail "$idle_since")"
       elif (( ! idle_since )); then
         print -r -- $'idle\tthe next poll decides whether it finished'
       elif (( ${KEEP_OPEN[(Ie)$kind]} )); then
-        print -r -- $'finished\tkept open'
+        print -r -- $'finished\tkept open'"$(release_detail "$idle_since" ', ')"
       else
         left=$(( CLOSE_AFTER_IDLE_MIN - (EPOCHSECONDS - idle_since) / 60 ))
         if (( left > 0 )); then
@@ -31,6 +31,13 @@ job_status() {
         fi
       fi ;;
   esac
+}
+
+# Prints when a session that holds its lock closes for lack of activity, after the given separator.
+release_detail() {
+  (( RELEASE_LOCK_AFTER_MIN > 0 )) || return 0
+  local left=$(( RELEASE_LOCK_AFTER_MIN - (EPOCHSECONDS - $1) / 60 )) sep=${2-$'\t'}
+  print -r -- "${sep}closes in $(( left > 0 ? left : 0 )) min without activity"
 }
 
 target_name() {
