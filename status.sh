@@ -60,7 +60,7 @@ sessions_json() {
       def text: if (. // "") == "" then "-" else . end;
       {job: $job, target: $target, url, kind, trigger: (.trigger | text), command: (.command | text),
        status: $status, detail: $detail, started, age: $age}' "$f"
-  done | jq -s 'sort_by(.started)'
+  done | jq -sc 'sort_by(.started)'
 }
 
 print_table() {
