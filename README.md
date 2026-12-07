@@ -13,6 +13,7 @@ The dispatcher is a zsh script. launchd runs it every 5 minutes on macOS. On eac
 | The latest pipeline of an MR assigned to you failed. | `/fix-failing-pipeline` |
 | A person or a review bot leaves review comments on an MR assigned to you. | `/address-pr-comments` |
 | A Jira work item that your query finds has no triage comment. | `/triage-work-item` |
+| An MR assigned to you merged. The dispatcher follows it until it reaches production, and tells you when it is stuck before production. | None. Set `VERIFY_COMMAND` to check the change in production. |
 
 The default skills come from [ai-skills](https://github.com/azborgonovo/ai-skills). The dispatcher only starts the sessions, and the skills do the work. Without these skills, or your own skills in their place, the sessions do nothing useful.
 

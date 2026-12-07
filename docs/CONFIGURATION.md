@@ -44,7 +44,7 @@ To make `automations.local.conf`, copy `automations.local.conf.example`.
 | `ENABLE_*` | `1` turns a watcher on, `0` turns it off. |
 | `MAX_RUNNING` | The maximum number of sessions at work at the same time. |
 | `CLOSE_AFTER_IDLE_MIN` | The minutes that a finished session stays open in Orca. |
-| `KEEP_OPEN` | The kinds of sessions that do not close after `CLOSE_AFTER_IDLE_MIN`: `review`, `rebase`, `fix`, `address`, `triage`. |
+| `KEEP_OPEN` | The kinds of sessions that do not close after `CLOSE_AFTER_IDLE_MIN`: `review`, `rebase`, `fix`, `address`, `triage`, `verify`. |
 | `RELEASE_LOCK_AFTER_MIN` | The minutes without activity after which a session that needs you, or a finished session of a kind in `KEEP_OPEN`, closes and releases its lock. `0` keeps it open until you close it. |
 | `JOB_TIMEOUT_MIN` | The minutes of work after which a session sends a notification. |
 | `ADDRESS_MAX_PER_DAY` | The maximum number of address sessions for one MR in one day. |
@@ -59,6 +59,10 @@ To make `automations.local.conf`, copy `automations.local.conf.example`.
 | `GITLAB_ROOT` | The folder that holds the GitLab clones. |
 | `GITLAB_GROUP` | The top-level GitLab group. The dispatcher removes it from a project path to find the clone in `GITLAB_ROOT`. |
 | `TRIAGE_JQL` | The Jira query for the work items to triage. |
+| `VERIFY_COMMAND` | The prompt of the session that checks a merged MR in production, for example `'/verify-prod-change {url}'`. Empty by default: then the delivery watcher only sends a notification when the MR reaches production. |
+| `PROD_ENVIRONMENT` | The GitLab environment that counts as production. |
+| `VERIFY_AFTER_MIN` | The minutes between the deploy and the start of the verify session. |
+| `DEPLOY_STUCK_MIN` | The minutes after the merge after which an MR that is not in production goes into the daily notification. |
 | `PR_REVIEW_COMMAND`, `TRIAGE_COMMAND`, `STEP_COMMANDS` | The prompt that starts the skill of each watcher. `{url}` is the URL of the MR or work item. |
 | `UNCHAINABLE_STEPS` | The MR steps whose skill must run alone, for example because the skill sets `disable-model-invocation`. |
 | `TRIAGE_DONE_MARKER` | The text that your triage skill writes in its Jira comment. It must not contain a double quote. |
@@ -66,7 +70,7 @@ To make `automations.local.conf`, copy `automations.local.conf.example`.
 | `OUTCOME_MODEL` | The model of the call that decides whether a session finished. |
 | `OUTCOME_PROMPT_FILE` | The instructions for that call. |
 
-The dispatcher starts no session if a command has no `{url}`, or if the marker or the prompt file is not usable. It logs the reason.
+The dispatcher starts no session if a command has no `{url}`, or if `VERIFY_COMMAND` is set and has no `{url}`, or if the marker or the prompt file is not usable. It logs the reason.
 
 ## Use your own tools
 

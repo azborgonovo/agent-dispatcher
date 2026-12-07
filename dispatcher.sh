@@ -18,7 +18,8 @@ SEEN="$STATE/seen"
 TRANSCRIPTS="$DATA_DIR/logs/transcripts"
 RUNS="$STATE/runs"
 BLOCKED="$STATE/blocked"
-mkdir -p "$JOBS" "$SEEN" "$TRANSCRIPTS" "$RUNS" "$BLOCKED"
+DELIVERY="$STATE/delivery"
+mkdir -p "$JOBS" "$SEEN" "$TRANSCRIPTS" "$RUNS" "$BLOCKED" "$DELIVERY"
 
 # A poll and close-finished.sh both close sessions, so only one of them runs at a time.
 # The lock stops when the process exits.
@@ -67,6 +68,7 @@ config_error() {
   for name in ${(k)STEP_WATCHER}; do
     [[ -n ${STEP_COMMANDS[$name]:-} ]] || { print -r -- "STEP_COMMANDS has no command for $name"; return; }
   done
+  [[ -z $VERIFY_COMMAND || $VERIFY_COMMAND == *'{url}'* ]] || { print -r -- "VERIFY_COMMAND has no {url}"; return; }
   [[ -n $TRIAGE_DONE_MARKER && $TRIAGE_DONE_MARKER != *'"'* ]] \
     || { print -r -- "TRIAGE_DONE_MARKER is empty or contains a double quote"; return; }
   [[ -r $OUTCOME_PROMPT_FILE ]] || print -r -- "OUTCOME_PROMPT_FILE $OUTCOME_PROMPT_FILE cannot be read"
@@ -490,6 +492,91 @@ watch_triage() {
   done 3< <(new_rows triage "$rows")
 }
 
+# Starts to follow each MR assigned to you that merged. A file in DELIVERY holds the MR until it
+# reaches production. The merged list covers 7 days, so an MR merged while the job was stopped still counts.
+track_merged() {
+  local rows key pid iid url sha merged
+  rows=$(glab api --paginate "merge_requests?scope=assigned_to_me&state=merged&updated_after=$(jq -rn 'now - 604800 | todate')&per_page=100" \
+    | jq -s -r 'add // [] | .[] | select(.merged_at != null)
+        | ["\(.project_id)-\(.iid)", .project_id, .iid, .web_url,
+           ([.merge_commit_sha, .squash_commit_sha, .sha] | map(select(. != null and . != "")) | first),
+           (.merged_at | sub("\\.[0-9]+"; "") | fromdateiso8601)] | @tsv') || return
+
+  while IFS=$'\t' read -r -u 3 key pid iid url sha merged; do
+    jq -n --argjson pid "$pid" --argjson iid "$iid" --arg url "$url" --arg sha "$sha" --argjson merged "$merged" \
+      '{pid: $pid, iid: $iid, url: $url, sha: $sha, merged_at: $merged, deployed_at: null}' > "$DELIVERY/$key.json"
+    mark_seen delivery "$key"
+  done 3< <(new_rows delivery "$rows")
+}
+
+# Sets PROD to the sha and the finish time of the latest successful deploy of the project to
+# PROD_ENVIRONMENT, or to none when the project never deployed there.
+typeset -A prod_deploy
+latest_deploy() {
+  local pid=$1
+  if [[ -z ${prod_deploy[$pid]:-} ]]; then
+    prod_deploy[$pid]=$(glab api "projects/$pid/deployments?environment=$(jq -rn --arg e "$PROD_ENVIRONMENT" '$e | @uri')&status=success&order_by=finished_at&sort=desc&per_page=1" \
+      | jq -r '.[0] | if . == null then "none"
+          else [.sha, ((.deployable.finished_at // .updated_at) | sub("\\.[0-9]+"; "") | fromdateiso8601)] | @tsv end') \
+      || { unset "prod_deploy[$pid]"; return 1; }
+  fi
+  PROD=${prod_deploy[$pid]}
+}
+
+# A deploy contains the MR when the merged commit is an ancestor of the deployed commit.
+deployed() {
+  [[ $(glab api "projects/$1/repository/merge_base?refs[]=$2&refs[]=$3" | jq -r '.id // empty') == "$2" ]]
+}
+
+# Follows each merged MR to production. A verify session starts VERIFY_AFTER_MIN after the deploy,
+# so production has traffic on the change. An MR that stays out of production for DEPLOY_STUCK_MIN
+# goes into one notification per day.
+watch_delivery() {
+  local f pid iid url sha merged deployed_at prod_sha prod_at
+  local -a stuck
+  track_merged
+  for f in $DELIVERY/*.json(N); do
+    IFS=$'\t' read -r pid iid url sha merged deployed_at \
+      < <(jq -r '[.pid, .iid, .url, .sha, .merged_at, (.deployed_at // 0)] | @tsv' "$f")
+    if (( ! deployed_at )); then
+      latest_deploy "$pid" || continue
+      if [[ $PROD == none ]]; then
+        log "Stopped following $url: the project has no deploy to $PROD_ENVIRONMENT"
+        rm -f "$f"
+        continue
+      fi
+      IFS=$'\t' read -r prod_sha prod_at <<< "$PROD"
+      if ! deployed "$pid" "$sha" "$prod_sha"; then
+        (( EPOCHSECONDS - merged >= DEPLOY_STUCK_MIN * 60 )) && stuck+=("$url")
+        continue
+      fi
+      deployed_at=$prod_at
+      update_job "$f" ".deployed_at = $deployed_at"
+      log "$url reached $PROD_ENVIRONMENT"
+      if [[ -z $VERIFY_COMMAND ]]; then
+        notify "MR in $PROD_ENVIRONMENT" "$url"
+        rm -f "$f"
+        continue
+      fi
+    fi
+    (( EPOCHSECONDS - deployed_at >= VERIFY_AFTER_MIN * 60 )) || continue
+    launch verify "mr-$pid-$iid" "$pid" "$url" "$(fill_url "$VERIFY_COMMAND" "$url")" \
+        "in $PROD_ENVIRONMENT since $(strftime '%F %H:%M' $deployed_at)" \
+      && rm -f "$f"
+  done
+  report_stuck $stuck
+}
+
+report_stuck() {
+  local today=$(now %F) last= url
+  (( $# )) || return 0
+  [[ -f $STATE/delivery-digest ]] && last=$(<$STATE/delivery-digest)
+  [[ $last == $today ]] && return 0
+  for url in $@; do log "Merged but not in $PROD_ENVIRONMENT after $DEPLOY_STUCK_MIN min: $url"; done
+  notify "$# merged MRs not in $PROD_ENVIRONMENT" "${(j:, :)@}"
+  print -r -- "$today" > "$STATE/delivery-digest"
+}
+
 # A session that needs you stays open until you close its terminal, and it holds the lock
 # on its MR or work item until then. It does not count toward MAX_RUNNING.
 needs_you() {
@@ -641,6 +728,7 @@ main() {
   (( ENABLE_PR_REVIEW )) && watch_pr_review
   watch_mrs
   (( ENABLE_TRIAGE )) && [[ -n $TRIAGE_JQL ]] && watch_triage
+  (( ENABLE_DELIVERY )) && watch_delivery
   return 0
 }
 

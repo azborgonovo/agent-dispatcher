@@ -10,6 +10,7 @@ launchd runs `dispatcher.sh` every 5 minutes. One run is a poll. On each poll, t
 2. It runs the pr-review watcher.
 3. It runs one pass over your MRs for the update-branch, fix-pipeline, and address-comments watchers.
 4. It runs the triage watcher.
+5. It runs the delivery watcher.
 
 Each session runs in Orca, in the worktree `AUTOMATIONS_WORKTREE`. Before the first session of a poll, the dispatcher moves this worktree to the latest `origin/main`. Each skill then creates its own worktree for the MR.
 
@@ -39,6 +40,8 @@ The dispatcher keeps its state in the `state/` folder:
 | `seen/` | One file for each watcher, with the events that the watcher already handled. |
 | `runs/` | One file for each day, with the MRs that `/fix-failing-pipeline` and `/address-pr-comments` ran on that day. |
 | `blocked/` | One file for each MR that waits for your work on its branch, with the start time of the wait. |
+| `delivery/` | One file for each merged MR that the delivery watcher follows, with its merged commit, its merge time and its deploy time. |
+| `delivery-digest` | The date of the last notification about MRs that are stuck before production. |
 | `poll.lock` | The lock that a poll and `close-finished.sh` take, so that only one of them runs at a time. A poll that finds the lock taken stops, and the next poll runs. |
 | `runner-broken` | Exists only when Orca answered in a shape that `runner.sh` does not know. While it exists, no session starts. |
 
@@ -48,7 +51,7 @@ When the dispatcher starts a session, it writes these fields:
 
 | Field | Contents |
 |---|---|
-| `kind` | The kind of the session: `review`, `rebase`, `fix`, `address`, or `triage`. |
+| `kind` | The kind of the session: `review`, `rebase`, `fix`, `address`, `triage`, or `verify`. |
 | `url` | The URL of the MR or work item. |
 | `handle` | The handle of the session in the runner. |
 | `started` | The start time, in seconds since 1970. |
@@ -70,6 +73,7 @@ A watcher finds one kind of event and starts one skill for it.
 | fix-pipeline | `ENABLE_FIX_PIPELINE` | The latest pipeline of an open MR assigned to you, draft or not, failed with a `script_failure`. | `STEP_COMMANDS[fix]`: `/fix-failing-pipeline {url}` |
 | address-comments | `ENABLE_ADDRESS_COMMENTS` | A person or the review bot comments on an MR assigned to you. See [address-comments](#address-comments). | `STEP_COMMANDS[address]`: `/address-pr-comments {url}` |
 | triage | `ENABLE_TRIAGE` | A Jira work item that `TRIAGE_JQL` finds has no comment with `TRIAGE_DONE_MARKER`. The watcher does nothing while `TRIAGE_JQL` is empty. | `TRIAGE_COMMAND`: `/triage-work-item {url}` |
+| delivery | `ENABLE_DELIVERY` | An MR assigned to you merged. The watcher follows it until it reaches production. See [delivery](#delivery). | `VERIFY_COMMAND`: empty |
 
 ### pr-review
 
@@ -104,6 +108,19 @@ These limits apply:
 - The threads of a person count only one time. Later threads need `REVIEW_MIN_THREADS` of their own to start a session.
 - The watcher ignores draft MRs, and it skips an MR that has no unresolved threads.
 - The watcher starts at most `ADDRESS_MAX_PER_DAY` sessions for one MR in one day.
+
+### delivery
+
+The work on an MR does not stop at the merge. The delivery watcher follows each merged MR until a deploy contains it:
+
+- The watcher reads the MRs assigned to you that merged in the last 7 days. It writes one file in `state/delivery/` for each new one.
+- On each poll, it reads the latest successful deploy of the project to the GitLab environment `PROD_ENVIRONMENT`. The deploy contains the MR when the merged commit is an ancestor of the deployed commit.
+- If the project never deployed to `PROD_ENVIRONMENT`, the watcher stops to follow the MR and logs the reason.
+- When the MR reaches production and `VERIFY_COMMAND` is empty, you get one notification, and the watcher stops to follow the MR.
+- When `VERIFY_COMMAND` is set, a `verify` session starts `VERIFY_AFTER_MIN` minutes after the deploy, so production has traffic on the change. The session follows the same rules as the other sessions.
+- An MR that is not in production `DEPLOY_STUCK_MIN` minutes after its merge is stuck. All the stuck MRs go into one notification per day, and each one goes into the log.
+
+The watcher reads only GitLab. It does not check a feature flag or a Jira status. The verify skill decides whether the change works in production.
 
 ### Rules for all MR watchers
 

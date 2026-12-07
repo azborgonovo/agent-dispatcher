@@ -39,6 +39,7 @@ Discover each value first. When discovery finds nothing or finds more than one c
 | `AUTOMATIONS_WORKTREE` | Run `orca worktree list`. The worktree must match the `AUTOMATIONS_WORKTREE` row in [Keys](../../../docs/CONFIGURATION.md#keys). If none fits, ask the user which repository the sessions start in. Then read `orca worktree create --help`, and create it after the user agrees. |
 | `BOT_USERNAME`, `BOT_SUMMARY_MARKER` | Ask for the URL of an MR that the review bot reviewed. Then follow the steps in [Review bot](../../../docs/CONFIGURATION.md#review-bot). |
 | `TRIAGE_JQL` | Ask the user for the query. Run it once with `twg`, with a small result limit, and show the number of work items. The first run marks these work items as handled. |
+| `PROD_ENVIRONMENT`, `VERIFY_COMMAND` | Run `glab api "projects/<id>/environments?per_page=100"` for one project that the user deploys, and find the production environment. Ask the user whether a skill checks a change in production. If one does, set `VERIFY_COMMAND`. Otherwise keep it empty. |
 
 ### Check the skills
 
@@ -62,7 +63,7 @@ If the job works, tell the user that sessions start from the next new event, as 
 ## Adapt an installation
 
 - **Watcher on or off**: set its `ENABLE_*` key. To turn a watcher on after a pause, follow [Turn a watcher on again after a pause](../../../docs/OPERATIONS.md#turn-a-watcher-on-again-after-a-pause). That deletes a file in `state/seen/`, so ask the user first.
-- **Other skills**: set `PR_REVIEW_COMMAND`, `TRIAGE_COMMAND`, or one entry such as `STEP_COMMANDS[fix]='/my-fix {url}'`. Read only the frontmatter of each new skill to set `UNCHAINABLE_STEPS`. For a new triage skill, read the Jira comment that it writes to set `TRIAGE_DONE_MARKER`.
+- **Other skills**: set `PR_REVIEW_COMMAND`, `TRIAGE_COMMAND`, `VERIFY_COMMAND`, or one entry such as `STEP_COMMANDS[fix]='/my-fix {url}'`. Read only the frontmatter of each new skill to set `UNCHAINABLE_STEPS`. For a new triage skill, read the Jira comment that it writes to set `TRIAGE_DONE_MARKER`.
 - **Outcome detection**: read the last lines of a session of each skill with `session_tail <handle> 5` from `runner.sh`, then follow [Skills](../../../docs/CONFIGURATION.md#skills). Test an `OUTCOME_PATTERN` with `grep -E` against a real last line.
 - **Paths**: for a moved clone, ask the user, then follow [Apply a change to the job](../../../docs/OPERATIONS.md#apply-a-change-to-the-job) from the new clone. For `GITLAB_ROOT`, `GITLAB_GROUP`, or `AUTOMATIONS_WORKTREE`, find the value as in [Find the values](#find-the-values).
 

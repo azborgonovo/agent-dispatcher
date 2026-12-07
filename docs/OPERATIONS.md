@@ -42,6 +42,12 @@ If you keep the file, the watcher starts sessions for all the events from the pa
 
 3. Wait for the next poll, or run `./dispatcher.sh`.
 
+## Stop following a merged MR
+
+The delivery watcher follows a merged MR until it reaches production. To stop it for one MR, for example an MR that never ships:
+
+1. Delete `state/delivery/<project id>-<MR iid>.json`.
+
 ## Install the launchd job
 
 1. In your clone, check the tools, the logins, and the runner:
