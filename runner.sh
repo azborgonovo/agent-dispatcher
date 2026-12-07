@@ -70,8 +70,11 @@ session_tail() {
 }
 
 # Without --tab, Orca keeps the tab and a resumable agent session after the terminal stops.
+# A terminal whose tab Orca lost fails with --tab. The plain close stops it but still reports tab_not_found.
 session_close() {
-  orca terminal close --terminal "$1" --tab --json >/dev/null 2>&1
+  orca terminal close --terminal "$1" --tab --json >/dev/null 2>&1 && return
+  orca terminal close --terminal "$1" --json >/dev/null 2>&1
+  [[ $(session_state "$1") == gone ]]
 }
 
 # Prints the minutes since the last output of an agent terminal in the worktree, or nothing

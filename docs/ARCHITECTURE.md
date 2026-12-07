@@ -142,7 +142,7 @@ On each poll, the dispatcher looks at every open session:
 | The session is at work. | Nothing. After `JOB_TIMEOUT_MIN` minutes, it sends one notification. |
 | A tool of the session waits for you, for example a permission prompt. | It sends one "needs you" notification. The session stays open. |
 | The session stopped, and its last message asks you something or says that the task did not finish. | It sends one "needs you" notification. The session stays open. |
-| The session stopped, and the task finished. | It sends a "finished" notification. After `CLOSE_AFTER_IDLE_MIN` minutes, it saves the output to `logs/transcripts/` and closes the terminal and its tab. |
+| The session stopped, and the task finished. | It sends a "finished" notification. After `CLOSE_AFTER_IDLE_MIN` minutes, it saves the output to `logs/transcripts/` and closes the terminal and its tab. If the close fails, it sends one notification and tries again on every poll. |
 | You closed the terminal. | It deletes the job file, and the lock on the MR or work item stops. |
 | Orca gives no usable answer about the session. | It keeps the job file and the lock, and asks again on the next poll. After `JOB_TIMEOUT_MIN` minutes, it sends one notification. |
 

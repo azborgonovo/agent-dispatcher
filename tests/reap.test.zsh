@@ -59,6 +59,31 @@ test_closing_a_session_closes_its_whole_tab() {
   assert_contains "$FAKE_ORCA/calls" "terminal close --terminal term_1 --tab"
 }
 
+test_terminal_without_a_tab_closes_without_the_tab_flag() {
+  make_job mr-1-1 rebase "{\"idle_since\": $(( EPOCHSECONDS - CLOSE_AFTER_IDLE_MIN * 60 - 1 ))}"
+  idle_terminal
+  orca_answer terminal-show.1 '{"ok": true, "result": {"terminal": {"connected": true, "exitCause": null}}}'
+  terminal_show '{"connected": false, "exitCause": {"kind": "operator_close"}}'
+  orca_answer terminal-close '{"ok": false, "error": {"code": "runtime_error", "message": "tab_not_found"}}' 1
+  reap
+  assert_contains "$FAKE_ORCA/calls" "terminal close --terminal term_1 --json"
+  assert_missing "$JOBS/mr-1-1.json"
+  assert_contains "$DATA_DIR/output" "Closed the rebase session"
+}
+
+test_failed_close_keeps_the_job_and_reports_once() {
+  make_job mr-1-1 rebase "{\"idle_since\": $(( EPOCHSECONDS - CLOSE_AFTER_IDLE_MIN * 60 - 1 ))}"
+  idle_terminal
+  screen "line one"
+  orca_answer terminal-close '{"ok": false, "error": {"code": "runtime_error", "message": "tab_not_found"}}' 1
+  reap
+  reap
+  assert_exists "$JOBS/mr-1-1.json"
+  assert_eq "$(command grep -c 'Could not close the rebase session' "$DATA_DIR/output")" 1
+  assert_eq "$(wc -l < "$DATA_DIR/notifications" | tr -d ' ')" 1
+  assert_eq "$(print -r -- $TRANSCRIPTS/*(N) | wc -w | tr -d ' ')" 0
+}
+
 test_kept_open_session_stays_after_the_delay() {
   make_job mr-1-1 address "{\"idle_since\": $(( EPOCHSECONDS - CLOSE_AFTER_IDLE_MIN * 60 - 1 ))}"
   idle_terminal

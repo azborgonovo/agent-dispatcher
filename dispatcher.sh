@@ -78,8 +78,17 @@ closable() {
 close_job() {
   local f=$1 lock=${1:t:r} kind url handle
   IFS=$'\t' read -r kind url handle < <(jq -r '[.kind, .url, .handle] | @tsv' "$f")
-  session_tail "$handle" 5000 > "$TRANSCRIPTS/$lock-$(now %Y%m%d-%H%M).txt"
-  session_close "$handle" || return 1
+  local transcript=$TRANSCRIPTS/$lock-$(now %Y%m%d-%H%M).txt
+  session_tail "$handle" 5000 > "$transcript"
+  if ! session_close "$handle"; then
+    rm -f "$transcript"
+    if [[ $(jq -r '.close_failed // false' "$f") == false ]]; then
+      log "Could not close the $kind session for $url, trying again on every poll"
+      notify "Claude $kind session not closed" "$url"
+      update_job "$f" '.close_failed = true'
+    fi
+    return 1
+  fi
   rm -f "$f"
   log "Closed the $kind session for $url"
 }

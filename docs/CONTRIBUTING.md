@@ -21,7 +21,7 @@ Each test file sources `tests/lib.zsh` and ends with `run_tests`. `run_tests` ru
 - `dispatcher.sh` is sourced, so the test can call its functions. A sourced dispatcher does not poll.
 - The output of the dispatcher goes to `$DATA_DIR/output`, and notifications go to `$DATA_DIR/notifications`.
 
-The fake `orca` prints a canned answer from `$FAKE_ORCA/<command>.json`, for example `terminal-show.json`. Use `orca_answer` in `tests/lib.zsh` to write an answer. Each call to the fake `orca` is added to `$FAKE_ORCA/calls`.
+The fake `orca` prints a canned answer from `$FAKE_ORCA/<command>.json`, for example `terminal-show.json`. An answer in `<command>.<n>.json`, for example `terminal-show.1.json`, replaces it for the nth call of the command. Use `orca_answer` in `tests/lib.zsh` to write an answer. Each call to the fake `orca` is added to `$FAKE_ORCA/calls`.
 
 `tests/lib.zsh` also has assertion functions, such as `assert_eq`, `assert_exists` and `assert_contains`.
 
