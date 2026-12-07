@@ -1,0 +1,4 @@
+#!/bin/zsh
+# Writes the arguments that follow the last -e script, one per line, to $FAKE_ORCA/osascript.
+while [[ $1 == -e ]]; do shift 2; done
+print -rl -- "$@" >> "$FAKE_ORCA/osascript"

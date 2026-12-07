@@ -26,7 +26,10 @@ take_poll_lock() { : >> "$STATE/poll.lock" && zsystem flock -t "$1" "$STATE/poll
 
 now() { strftime "$1" $EPOCHSECONDS; }
 log() { local ts; strftime -s ts '%F %T' $EPOCHSECONDS; print -r -- "$ts $*"; }
-notify() { osascript -e "display notification \"$2\" with title \"$1\"" >/dev/null 2>&1 || true; }
+notify() {
+  osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' \
+    "$1" "$2" >/dev/null 2>&1 || true
+}
 mark_seen() { print -rl -- "${@:2}" >> "$SEEN/$1"; }
 
 # The runner answered in a shape that runner.sh does not know. No session starts until you fix
