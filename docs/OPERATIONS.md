@@ -12,6 +12,14 @@ To see the list without Claude, run `./status.sh` in your clone. Add `--json` fo
 
 The list shows only the sessions that the dispatcher started and did not close. The output of a closed session is in `logs/transcripts/`.
 
+## Close the finished sessions now
+
+A finished session closes `CLOSE_AFTER_IDLE_MIN` minutes after it finishes. To close it before that time, run `/close-finished-sessions` in Claude Code, from the root of your clone.
+
+To close them without Claude, run `./close-finished.sh` in your clone. To close one session, add its job, for example `./close-finished.sh mr-12-34`.
+
+The script saves the output of each session to `logs/transcripts/`, as the poll does. It does not close a session that needs you, or a session of a kind in `KEEP_OPEN`. Close these sessions in Orca. If a poll runs, the script waits for at most 5 minutes.
+
 ## Turn on a watcher
 
 1. Set its `ENABLE_*` key to `1` in `automations.local.conf`.

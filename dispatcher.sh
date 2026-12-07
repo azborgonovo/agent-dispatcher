@@ -2,7 +2,7 @@
 # Starts one Claude session in the Orca `automations` worktree per GitLab or Jira event,
 # and closes each session some time after it finishes. Runs from the launchd job that install.sh writes.
 set -uo pipefail
-zmodload zsh/datetime
+zmodload zsh/datetime zsh/system
 
 CODE_DIR=${0:A:h}
 # The folder for automations.local.conf, state/ and logs/. Tests point it to a temporary folder.
@@ -19,6 +19,10 @@ TRANSCRIPTS="$DATA_DIR/logs/transcripts"
 RUNS="$STATE/runs"
 BLOCKED="$STATE/blocked"
 mkdir -p "$JOBS" "$SEEN" "$TRANSCRIPTS" "$RUNS" "$BLOCKED"
+
+# A poll and close-finished.sh both close sessions, so only one of them runs at a time.
+# The lock stops when the process exits.
+take_poll_lock() { : >> "$STATE/poll.lock" && zsystem flock -t "$1" "$STATE/poll.lock" 2>/dev/null; }
 
 now() { strftime "$1" $EPOCHSECONDS; }
 log() { local ts; strftime -s ts '%F %T' $EPOCHSECONDS; print -r -- "$ts $*"; }
@@ -522,10 +526,12 @@ unknown_state() {
   fi
 }
 
+# Takes the minutes that a finished session stays open, and a job to look at in place of all of them.
 reap() {
+  local close_after_min=${1:-$CLOSE_AFTER_IDLE_MIN} job=${2:-*}
   local f kind url handle started idle_since notified needs_input unknown_since unknown_notified state
   local outcome decided_by
-  for f in $JOBS/*.json(N); do
+  for f in $JOBS/${~job}.json(N); do
     # Every field must be non-empty, because read merges empty fields between tabs.
     IFS=$'\t' read -r kind url handle started idle_since notified needs_input unknown_since unknown_notified \
       < <(jq -r '[.kind, .url, .handle, .started, (.idle_since // 0), .notified, (.needs_input // false),
@@ -565,32 +571,40 @@ reap() {
         continue
       fi
       update_job "$f" '.idle_since = $now'
+      idle_since=$EPOCHSECONDS
       log "The $kind session for $url finished, by the $decided_by"
       notify "Claude $kind finished" "$url"
-      continue
     fi
     # The job file of a KEEP_OPEN kind stays until you close the terminal, so it keeps the MR locked while you review.
     closable "$f" || continue
-    (( EPOCHSECONDS - idle_since < CLOSE_AFTER_IDLE_MIN * 60 )) && continue
+    (( EPOCHSECONDS - idle_since < close_after_min * 60 )) && continue
 
     close_job "$f"
   done
 }
 
-main() {
+# Takes the seconds to wait for the lock. Returns non-zero, and logs the reason, when the run must stop.
+preflight() {
   local reason
+  if ! take_poll_lock "$1"; then
+    log "Skipped the run: another run of the dispatcher or close-finished.sh holds the lock"
+    return 1
+  fi
   reason=$(config_error)
   if [[ -n $reason ]]; then
     log "Stopped: $reason in automations.conf"
-    return 0
+    return 1
   fi
   reason=$(runner_ready)
   case $? in
     0) ;;
-    2) runner_broken "$reason"; return 0 ;;
-    *) log "$reason, retrying on the next poll"; return 0 ;;
+    2) runner_broken "$reason"; return 1 ;;
+    *) log "$reason, retrying on the next poll"; return 1 ;;
   esac
+}
 
+main() {
+  preflight 0 || return 0
   reap
   [[ -e $RUNNER_BROKEN ]] && return 0
   RUNNING=$(jq -s 'map(select(.idle_since == null)) | length' $JOBS/*.json(N) < /dev/null)

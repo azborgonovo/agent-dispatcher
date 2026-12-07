@@ -20,6 +20,7 @@ Each session runs in Orca, in the worktree `AUTOMATIONS_WORKTREE`. Before the fi
 | `dispatcher.sh` | The watchers, the launcher, and the cleanup of finished sessions. |
 | `runner.sh` | Every call to Orca. You can replace this file to use another runner. |
 | `status.sh` | Lists the open sessions with their live status. It changes nothing. |
+| `close-finished.sh` | Closes the finished sessions now, in place of `CLOSE_AFTER_IDLE_MIN` minutes after they finish. |
 | `outcome-prompt.txt` | The instructions for the model call that decides whether a session finished. |
 | `automations.conf` | The configuration. The dispatcher reads it on every poll, so a change applies from the next poll. |
 | `automations.local.conf` | Your own values. They replace the empty values in `automations.conf`. Git ignores this file. |
@@ -38,6 +39,7 @@ The dispatcher keeps its state in the `state/` folder:
 | `seen/` | One file for each watcher, with the events that the watcher already handled. |
 | `runs/` | One file for each day, with the MRs that `/fix-failing-pipeline` and `/address-pr-comments` ran on that day. |
 | `blocked/` | One file for each MR that waits for your work on its branch, with the start time of the wait. |
+| `poll.lock` | The lock that a poll and `close-finished.sh` take, so that only one of them runs at a time. A poll that finds the lock taken stops, and the next poll runs. |
 | `runner-broken` | Exists only when Orca answered in a shape that `runner.sh` does not know. While it exists, no session starts. |
 
 ### Job file
@@ -149,6 +151,8 @@ On each poll, the dispatcher looks at every open session:
 The dispatcher never closes a session of a kind in `KEEP_OPEN`. By default, this is the `/address-pr-comments` session, so you can review its changes. When you finish, close the terminal and remove the worktree yourself. Until then, no other session starts for that MR.
 
 A session that needs you stays open until you close its terminal. Until then, it keeps the lock on its MR or work item. It does not count toward `MAX_RUNNING`.
+
+`close-finished.sh` does the same check of the open sessions as a poll, but it closes a finished session at once, in place of after `CLOSE_AFTER_IDLE_MIN` minutes. It also closes a session that finished after the last poll.
 
 ### Finished or waiting for you
 
