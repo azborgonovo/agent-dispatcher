@@ -66,7 +66,7 @@ A watcher finds one kind of event and starts one skill for it.
 | Watcher | Switch | Event | Command key, with its default |
 |---|---|---|---|
 | pr-review | `ENABLE_PR_REVIEW` | Somebody requests your review on an open MR that is not a draft. | `PR_REVIEW_COMMAND`: `/pr-review {url} comments-only` |
-| update-branch | `ENABLE_UPDATE_BRANCH` | An open MR assigned to you, draft or not, needs a rebase or has conflicts. | `STEP_COMMANDS[rebase]`: `/update-branch {url}` |
+| update-branch | `ENABLE_UPDATE_BRANCH` | An open MR assigned to you, draft or not, needs a rebase, has conflicts, or is far behind its target. See [update-branch](#update-branch). | `STEP_COMMANDS[rebase]`: `/update-branch {url}` |
 | fix-pipeline | `ENABLE_FIX_PIPELINE` | The latest pipeline of an open MR assigned to you, draft or not, failed with a `script_failure`. | `STEP_COMMANDS[fix]`: `/fix-failing-pipeline {url}` |
 | address-comments | `ENABLE_ADDRESS_COMMENTS` | A person or the review bot comments on an MR assigned to you. See [address-comments](#address-comments). | `STEP_COMMANDS[address]`: `/address-pr-comments {url}` |
 | triage | `ENABLE_TRIAGE` | A Jira work item that `TRIAGE_JQL` finds has no comment with `TRIAGE_DONE_MARKER`. The watcher does nothing while `TRIAGE_JQL` is empty. | `TRIAGE_COMMAND`: `/triage-work-item {url}` |
@@ -80,7 +80,7 @@ A watcher finds one kind of event and starts one skill for it.
 
 - The watcher handles each commit of an MR one time.
 - In a project that uses the `ff` or `rebase_merge` method, the watcher also rebases an MR that is behind its target. GitLab shows `need_rebase` only when no other reason blocks the merge.
-- A project that uses merge commits gets a rebase only for `need_rebase` or conflicts.
+- In a project that uses merge commits, the watcher rebases an MR that is `REBASE_BEHIND_MIN` or more commits behind its target. A long-lived branch can conflict with the new code on the target in its behavior, and not only in its text.
 
 ### fix-pipeline
 

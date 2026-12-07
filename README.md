@@ -9,7 +9,7 @@ The dispatcher is a zsh script. launchd runs it every 5 minutes on macOS. On eac
 | Event | Default skill |
 |---|---|
 | Somebody requests your review on an MR. | `/pr-review` |
-| An MR assigned to you needs a rebase or has conflicts. | `/update-branch` |
+| An MR assigned to you needs a rebase, has conflicts, or is far behind its target. | `/update-branch` |
 | The latest pipeline of an MR assigned to you failed. | `/fix-failing-pipeline` |
 | A person or a review bot leaves review comments on an MR assigned to you. | `/address-pr-comments` |
 | A Jira work item that your query finds has no triage comment. | `/triage-work-item` |

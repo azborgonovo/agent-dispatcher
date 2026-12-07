@@ -48,6 +48,7 @@ To make `automations.local.conf`, copy `automations.local.conf.example`.
 | `JOB_TIMEOUT_MIN` | The minutes of work after which a session sends a notification. |
 | `ADDRESS_MAX_PER_DAY` | The maximum number of address sessions for one MR in one day. |
 | `FIX_MAX_PER_DAY` | The maximum number of pipeline fix sessions for one MR in one day. |
+| `REBASE_BEHIND_MIN` | The number of commits that an MR can be behind its target before it gets a rebase, in a project that uses merge commits. `0` turns this off. |
 | `BLOCKED_NOTIFY_MIN` | The minutes that an MR waits for your work on its branch before the dispatcher sends a notification. |
 | `SETTLE_MIN` | The minutes of silence from a reviewer before the review counts. |
 | `REVIEW_MIN_THREADS` | The number of unresolved threads from one person that counts as a review. |

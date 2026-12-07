@@ -195,10 +195,15 @@ typeset -A merge_method
 # An ff or rebase_merge project merges an MR only when it is not behind its target. GitLab hides
 # need_rebase behind any other blocking reason, so the watcher asks for the diverged count.
 behind_target() {
-  local pid=$1 iid=$2
+  local pid=$1 iid=$2 min
   [[ -n ${merge_method[$pid]:-} ]] || merge_method[$pid]=$(glab api "projects/$pid" | jq -r '.merge_method') || return 1
-  [[ ${merge_method[$pid]} == (ff|rebase_merge) ]] || return 1
-  mr_detail "$pid" "$iid" && jq -e '.diverged_commits_count > 0' <<< "${detail[$pid-$iid]}" >/dev/null
+  if [[ ${merge_method[$pid]} == (ff|rebase_merge) ]]; then
+    min=1
+  else
+    (( REBASE_BEHIND_MIN > 0 )) || return 1
+    min=$REBASE_BEHIND_MIN
+  fi
+  mr_detail "$pid" "$iid" && jq -e --argjson min "$min" '.diverged_commits_count >= $min' <<< "${detail[$pid-$iid]}" >/dev/null
 }
 
 # Each row: key, project id, iid, url, project path, source branch.
