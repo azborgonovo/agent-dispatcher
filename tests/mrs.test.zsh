@@ -16,4 +16,27 @@ test_mr_detail_is_fetched_once_per_poll() {
   assert_eq "$(grep -cx 'projects/1/merge_requests/2' "$FAKE_ORCA/glab-calls")" 1
 }
 
+test_trigger_of_a_rebase_names_the_commit() {
+  mr_keys[rebase:1-2]=$'1-2-abcdef0123\n'
+  assert_eq "$(mr_trigger 1-2 rebase)" "needs rebase at abcdef0"
+}
+
+test_trigger_of_a_fix_names_the_pipeline_and_its_jobs() {
+  mr_keys[fix:1-2]=$'1-2-9\n'
+  FAILED_JOBS=$'lint\ntest'
+  assert_eq "$(mr_trigger 1-2 fix)" "pipeline 9 failed: lint, test"
+}
+
+test_trigger_of_address_counts_reviews_bot_and_threads() {
+  mr_keys[address:1-2]=$'todo-5\nbot-7-2026-01-01T00:00:00Z\nthreads-11,12\nthreads-13\n'
+  assert_eq "$(mr_trigger 1-2 address)" "review submitted, bot summary, 3 unresolved threads"
+}
+
+test_trigger_of_a_chained_session_joins_its_steps() {
+  mr_keys[fix:1-2]=$'1-2-9\n'
+  mr_keys[address:1-2]=$'threads-11\n'
+  FAILED_JOBS=lint
+  assert_eq "$(mr_trigger 1-2 fix address)" "pipeline 9 failed: lint; 1 unresolved thread"
+}
+
 run_tests

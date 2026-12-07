@@ -2,6 +2,16 @@
 
 This document gives the procedures to run the dispatcher day to day. For the first installation, see the [README](../README.md#get-started).
 
+## See the open sessions
+
+1. In Claude Code, from the root of your clone, run `/dispatched-sessions`.
+
+The skill shows each open session with its trigger, its command, its status, its age, and a summary of its work.
+
+To see the list without Claude, run `./status.sh` in your clone. Add `--json` for JSON. Use `--tail <job> [lines]` for the last lines of one session. `<job>` is the name of the job file without `.json`, for example `mr-12-34`.
+
+The list shows only the sessions that the dispatcher started and did not close. The output of a closed session is in `logs/transcripts/`.
+
 ## Turn on a watcher
 
 1. Set its `ENABLE_*` key to `1` in `automations.local.conf`.

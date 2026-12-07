@@ -101,7 +101,7 @@ refresh_worktree() {
 }
 
 launch() {
-  local kind=$1 lock=$2 repo=$3 url=$4 command=$5 handle err=$STATE/launch-error
+  local kind=$1 lock=$2 repo=$3 url=$4 command=$5 trigger=${6:-} handle err=$STATE/launch-error
   [[ ! -e $RUNNER_BROKEN ]] && can_launch "$lock" "$repo" || return 1
   [[ -e $JOBS/$lock.json ]] && { close_job "$JOBS/$lock.json" || return 1; }
   refresh_worktree
@@ -114,7 +114,9 @@ launch() {
   esac
 
   jq -n --arg kind "$kind" --arg url "$url" --arg handle "$handle" --argjson started $EPOCHSECONDS \
-    '{kind: $kind, url: $url, handle: $handle, started: $started, idle_since: null, notified: false}' > "$JOBS/$lock.json"
+    --arg command "$command" --arg trigger "$trigger" \
+    '{kind: $kind, url: $url, handle: $handle, started: $started, idle_since: null, notified: false,
+      command: $command, trigger: $trigger}' > "$JOBS/$lock.json"
   [[ -n $repo ]] && launched_repo[$repo]=1
   (( RUNNING += 1 ))
   log "Started $kind for $url"
@@ -171,7 +173,8 @@ watch_pr_review() {
     | jq -s -r 'add // [] | .[] | select(.target.state == "opened" and (.target.draft | not)) | [.id, .project.id, .target.iid, .target_url] | @tsv') || return
 
   while IFS=$'\t' read -r -u 3 key pid iid url; do
-    launch review "mr-$pid-$iid" "$pid" "$url" "$(fill_url "$PR_REVIEW_COMMAND" "$url")" && mark_seen pr-review "$key"
+    launch review "mr-$pid-$iid" "$pid" "$url" "$(fill_url "$PR_REVIEW_COMMAND" "$url")" "review requested" \
+      && mark_seen pr-review "$key"
   done 3< <(new_rows pr-review "$rows")
 }
 
@@ -216,12 +219,14 @@ failed_jobs() {
     | jq -r ".[] | select((.allow_failure | not) ${3:+and $3}) | .name" | sort -u
 }
 
-# Sets CAUSE to own, shared, or none. Only a script failure comes from the code. A failure is
-# shared when the latest finished pipeline of the target branch fails the same jobs.
+# Sets CAUSE to own, shared, or none, and FAILED_JOBS to the failed jobs of the MR pipeline.
+# Only a script failure comes from the code. A failure is shared when the latest finished
+# pipeline of the target branch fails the same jobs.
 typeset -A target_failures
 pipeline_cause() {
   local pid=$1 iid=$2 pipeline=$3 failed target base
   failed=$(failed_jobs "$pid" "$pipeline" '.failure_reason == "script_failure"') || return
+  FAILED_JOBS=$failed
   CAUSE=none
   [[ -n $failed ]] || return 0
   mr_detail "$pid" "$iid" || return
@@ -348,10 +353,39 @@ mr_prompt() {
   fi
 }
 
+# Prints why each step of a session runs, from the event keys of the step. The fix step reads
+# FAILED_JOBS, so pipeline_cause must run first.
+mr_trigger() {
+  local mr=$1 step key reviews threads bot
+  local -a keys parts texts ids
+  for step in ${@:2}; do
+    keys=(${(f)mr_keys[$step:$mr]})
+    case $step in
+      rebase) texts+=("needs rebase at ${${keys[-1]##*-}[1,7]}") ;;
+      fix) texts+=("pipeline ${keys[-1]##*-} failed: ${(pj:, :)${(f)FAILED_JOBS:-}}") ;;
+      address)
+        reviews=0 threads=0 bot=0 parts=()
+        for key in $keys; do
+          case $key in
+            todo-*) (( reviews += 1 )) ;;
+            bot-*) (( bot += 1 )) ;;
+            threads-*) ids=(${(s:,:)key#threads-}); (( threads += $#ids )) ;;
+          esac
+        done
+        (( reviews )) && parts+=("review submitted")
+        (( bot )) && parts+=("bot summary")
+        (( threads == 1 )) && parts+=("1 unresolved thread")
+        (( threads > 1 )) && parts+=("$threads unresolved threads")
+        texts+=("${(pj:, :)parts}") ;;
+    esac
+  done
+  print -r -- "${(pj:; :)texts}"
+}
+
 # One session per MR runs every step that the MR needs, in a fixed order. A rebase starts a
 # new pipeline, so a rebase replaces the pipeline fix, and the next pipeline decides.
 watch_mrs() {
-  local me rows pid iid url project branch mr step command threads
+  local me rows pid iid url project branch mr step command trigger threads
   local -a steps
   # A skipped event stays new, so a later poll picks it up.
   (( RUNNING < MAX_RUNNING )) || return
@@ -396,8 +430,9 @@ watch_mrs() {
 
     steps=($(chain $steps))
     command=$(mr_prompt "$url" $steps)
+    trigger=$(mr_trigger "$mr" $steps)
 
-    launch "$steps[-1]" "mr-$mr" "$pid" "$url" "$command" || continue
+    launch "$steps[-1]" "mr-$mr" "$pid" "$url" "$command" "$trigger" || continue
     rm -f "$BLOCKED/$mr"
     for step in $steps; do
       mark_seen "${STEP_WATCHER[$step]}" ${(f)mr_keys[$step:$mr]}
@@ -429,7 +464,8 @@ watch_triage() {
       mark_seen triage "$key"
       continue
     fi
-    launch triage "jira-$key" "" "$url" "$(fill_url "$TRIAGE_COMMAND" "$url")" && mark_seen triage "$key"
+    launch triage "jira-$key" "" "$url" "$(fill_url "$TRIAGE_COMMAND" "$url")" "matched TRIAGE_JQL" \
+      && mark_seen triage "$key"
   done 3< <(new_rows triage "$rows")
 }
 

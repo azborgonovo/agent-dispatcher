@@ -20,6 +20,8 @@ For each new event, the dispatcher starts a session with the skill. When the ses
 
 An MR or a work item has at most one session at a time. The dispatcher does not start a session for an MR that has your own uncommitted work.
 
+To see the open sessions, run `/dispatched-sessions` in Claude Code, or `./status.sh` in a terminal.
+
 ## Get started
 
 You need macOS and the tools in [Choices and requirements](docs/CONFIGURATION.md#choices-and-requirements).

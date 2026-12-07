@@ -19,6 +19,7 @@ Each session runs in Orca, in the worktree `AUTOMATIONS_WORKTREE`. Before the fi
 |---|---|
 | `dispatcher.sh` | The watchers, the launcher, and the cleanup of finished sessions. |
 | `runner.sh` | Every call to Orca. You can replace this file to use another runner. |
+| `status.sh` | Lists the open sessions with their live status. It changes nothing. |
 | `outcome-prompt.txt` | The instructions for the model call that decides whether a session finished. |
 | `automations.conf` | The configuration. The dispatcher reads it on every poll, so a change applies from the next poll. |
 | `automations.local.conf` | Your own values. They replace the empty values in `automations.conf`. Git ignores this file. |
@@ -33,11 +34,26 @@ The dispatcher keeps its state in the `state/` folder:
 
 | Path | Contents |
 |---|---|
-| `jobs/` | One file for each open session. The file is also the lock for its MR or work item. |
+| `jobs/` | One file for each open session. The file is also the lock for its MR or work item. See [Job file](#job-file). |
 | `seen/` | One file for each watcher, with the events that the watcher already handled. |
 | `runs/` | One file for each day, with the MRs that `/fix-failing-pipeline` and `/address-pr-comments` ran on that day. |
 | `blocked/` | One file for each MR that waits for your work on its branch, with the start time of the wait. |
 | `runner-broken` | Exists only when Orca answered in a shape that `runner.sh` does not know. While it exists, no session starts. |
+
+### Job file
+
+When the dispatcher starts a session, it writes these fields:
+
+| Field | Contents |
+|---|---|
+| `kind` | The kind of the session: `review`, `rebase`, `fix`, `address`, or `triage`. |
+| `url` | The URL of the MR or work item. |
+| `handle` | The handle of the session in the runner. |
+| `started` | The start time, in seconds since 1970. |
+| `command` | The prompt of the session. |
+| `trigger` | The events that started the session, for example `pipeline 9 failed: lint`. A session for more than one step joins its events with `; `. |
+
+On later polls, the dispatcher adds the fields `idle_since`, `needs_input`, and others that track the life of the session.
 
 The first poll of a watcher writes its file in `seen/` with all the current events. As a result, a watcher that you turn on starts no sessions for old events.
 

@@ -7,6 +7,14 @@ test_launch_writes_the_job_file() {
   assert_eq "$(job_field mr-1-1 kind)" review
 }
 
+test_launch_writes_the_command_and_the_trigger() {
+  orca_answer agent-launch '{"ok": true, "result": {"outcome": {"handle": "term_9"}}}'
+  launch review mr-1-1 1 https://gitlab.example/p/-/merge_requests/1 "/pr-review x" "review requested" \
+    || fail "launch failed"
+  assert_eq "$(job_field mr-1-1 command)" "/pr-review x"
+  assert_eq "$(job_field mr-1-1 trigger)" "review requested"
+}
+
 test_failed_launch_writes_no_job() {
   orca_answer agent-launch '{"ok": false}' 1
   ! launch review mr-1-1 1 https://gitlab.example/p/-/merge_requests/1 "/pr-review x" || fail "launch succeeded"
