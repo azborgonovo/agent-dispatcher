@@ -10,7 +10,7 @@ The skill shows each open session with its trigger, its command, its status, its
 
 To see the list without Claude, run `./status.sh` in your clone. Add `--json` for JSON. Use `--tail <job> [lines]` for the last lines of one session. `<job>` is the name of the job file without `.json`, for example `mr-12-34`.
 
-The list shows only the sessions that the dispatcher started and did not close. The output of a closed session is in `logs/transcripts/`.
+The list shows only the sessions that the dispatcher started and did not close. The output of a closed session is in `logs/transcripts/`, and its saved Claude conversation is in `logs/sessions/`.
 
 ## Close the finished sessions now
 

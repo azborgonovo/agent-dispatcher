@@ -70,9 +70,10 @@ session_tail() {
 }
 
 # Without --tab, Orca keeps the tab and a resumable agent session after the terminal stops.
-# A terminal whose tab Orca lost fails with --tab. The plain close stops it but still reports tab_not_found.
+# A terminal whose tab Orca lost fails with --tab, or succeeds and keeps running. The plain close
+# stops it but still reports tab_not_found.
 session_close() {
-  orca terminal close --terminal "$1" --tab --json >/dev/null 2>&1 && return
+  orca terminal close --terminal "$1" --tab --json >/dev/null 2>&1 && [[ $(session_state "$1") == gone ]] && return
   orca terminal close --terminal "$1" --json >/dev/null 2>&1
   [[ $(session_state "$1") == gone ]]
 }
@@ -83,4 +84,28 @@ agent_idle_minutes_in() {
   orca terminal list --worktree "path:$1" --json 2>/dev/null | jq -er --argjson now $EPOCHSECONDS '
     [.result.terminals[]? | select(.agentIdentity != null) | .lastOutputAt] | max
     | if . == null then "" else ($now - . / 1000) / 60 | floor end'
+}
+
+# Claude Code saves each conversation under its configuration folder, and Orca lists the recent
+# ones of a worktree as agents to resume, even after their terminal closed.
+session_forget() {
+  local project=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/${1//[^A-Za-z0-9]/-} prompt=$2 f
+  local -a candidates
+  candidates=(${(f)"$(grep -lF -- "${prompt#/* }" $project/*.jsonl(N) /dev/null)"})
+  for f in ${candidates:#/dev/null}; do
+    [[ $(first_prompt "$f") == "$prompt" ]] || continue
+    mv "$f" "$3/"
+    [[ -d ${f:r} ]] && mv "${f:r}" "$3/"
+  done
+}
+
+# Prints the first prompt of a saved conversation, with a slash command rebuilt as the user typed it.
+first_prompt() {
+  jq -rn 'first(inputs | select(.type == "user" and (.message.content | type) == "string")
+    | .message.content)
+    | if test("<command-name>") then
+        [capture("<command-name>(?<n>[^<]*)</command-name>").n,
+         (capture("<command-args>(?<a>[^<]*)</command-args>").a // empty)]
+        | map(select(. != "")) | join(" ")
+      else . end' "$1" 2>/dev/null
 }

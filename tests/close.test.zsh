@@ -9,7 +9,7 @@ test_finished_session_closes_before_the_delay() {
   finished_job mr-1-1 rebase
   idle_terminal
   screen "line one"
-  orca_answer terminal-close '{"ok": true}'
+  closing_terminal
   close_finished
   assert_missing "$JOBS/mr-1-1.json"
   assert_contains $TRANSCRIPTS/mr-1-1-*.txt "line one"
@@ -21,7 +21,7 @@ test_session_that_just_finished_closes() {
   make_job mr-1-1 rebase
   idle_terminal
   screen "Done."
-  orca_answer terminal-close '{"ok": true}'
+  closing_terminal
   FAKE_CLAUDE_REPLY=DONE close_finished
   assert_missing "$JOBS/mr-1-1.json"
 }
@@ -67,7 +67,7 @@ test_named_job_closes_only_that_session() {
   finished_job mr-1-1 rebase
   finished_job mr-2-2 rebase
   idle_terminal
-  orca_answer terminal-close '{"ok": true}'
+  closing_terminal
   close_finished mr-2-2
   assert_exists "$JOBS/mr-1-1.json"
   assert_missing "$JOBS/mr-2-2.json"

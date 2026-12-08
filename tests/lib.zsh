@@ -14,6 +14,23 @@ idle_terminal() {
   orca_answer terminal-wait '{"ok": true}'
 }
 
+closing_terminal() {
+  orca_answer terminal-close '{"ok": true}'
+  touch "$FAKE_ORCA/close-stops-terminal"
+}
+
+# Writes a saved Claude session of the automations worktree that starts with the prompt.
+claude_session() {
+  local dir=$CLAUDE_CONFIG_DIR/projects/${AUTOMATIONS_WORKTREE//[^A-Za-z0-9]/-}
+  mkdir -p "$dir"
+  { print -r -- '{"type": "permission-mode"}'
+    jq -nc --arg c "$2" '{type: "user", message: {role: "user", content: $c}}'
+    jq -nc '{type: "user", message: {role: "user", content: [{type: "text", text: "skill body"}]}}'
+  } > "$dir/$1.jsonl"
+}
+
+saved_session() { print -r -- "$CLAUDE_CONFIG_DIR/projects/${AUTOMATIONS_WORKTREE//[^A-Za-z0-9]/-}/$1.jsonl"; }
+
 screen() {
   local lines=$(jq -nc '$ARGS.positional' --args "$@")
   orca_answer terminal-read "{\"ok\": true, \"result\": {\"terminal\": {\"tail\": $lines}}}"
@@ -41,7 +58,7 @@ run_tests() {
   for t in ${(ok)functions[(I)test_*]}; do
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/agent-dispatcher-test.XXXXXX")
     if (
-      export AGENT_DISPATCHER_DATA=$tmp FAKE_ORCA=$tmp/orca
+      export AGENT_DISPATCHER_DATA=$tmp FAKE_ORCA=$tmp/orca CLAUDE_CONFIG_DIR=$tmp/claude
       mkdir -p "$FAKE_ORCA"
       path=("$TESTS_DIR/fake-bin" $path)
       source "$TESTS_DIR/../dispatcher.sh"

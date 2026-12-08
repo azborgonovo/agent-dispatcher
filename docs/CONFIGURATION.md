@@ -89,6 +89,7 @@ The dispatcher depends on four tools that you can replace. Each one has a contra
 | `session_state <handle>` | Prints `working`, `waiting`, `idle`, `gone` or `unknown`. Print `gone` only when the session no longer exists, because `gone` releases the lock. |
 | `session_tail <handle> <limit>` | Prints the last lines of the session, at most `<limit>`. |
 | `session_close <handle>` | Closes the session and its tab, so the runner keeps no resumable session. If the runner lost the tab, it closes the session alone. Returns 0 only when the session no longer exists. When the close fails, it returns non-zero, and the dispatcher keeps the job and tries again on the next poll. |
+| `session_forget <worktree> <prompt> <dir>` | Moves the saved conversations of the sessions in the worktree that started with the prompt to the folder, so the runner does not offer to resume them. The dispatcher calls it when a job ends. A runner that saves no conversations does nothing. |
 | `agent_idle_minutes_in <worktree>` | Prints the minutes since the last output of an agent in the worktree, or nothing when no agent runs there. When the runner gives no answer, it returns non-zero, and the dispatcher treats the worktree as free of agents. |
 
 `tests/run.zsh` uses a fake `orca` and the Orca `runner.sh`, so it does not test your runner. To test your runner, call each function once on one test session.

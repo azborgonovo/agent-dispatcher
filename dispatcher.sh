@@ -16,10 +16,11 @@ STATE="$DATA_DIR/state"
 JOBS="$STATE/jobs"
 SEEN="$STATE/seen"
 TRANSCRIPTS="$DATA_DIR/logs/transcripts"
+SESSIONS="$DATA_DIR/logs/sessions"
 RUNS="$STATE/runs"
 BLOCKED="$STATE/blocked"
 DELIVERY="$STATE/delivery"
-mkdir -p "$JOBS" "$SEEN" "$TRANSCRIPTS" "$RUNS" "$BLOCKED" "$DELIVERY"
+mkdir -p "$JOBS" "$SEEN" "$TRANSCRIPTS" "$SESSIONS" "$RUNS" "$BLOCKED" "$DELIVERY"
 
 # A poll and close-finished.sh both close sessions, so only one of them runs at a time.
 # The lock stops when the process exits.
@@ -84,6 +85,13 @@ closable() {
     && (( ! ${KEEP_OPEN[(Ie)$kind]} ))
 }
 
+end_job() {
+  local command
+  command=$(jq -r '.command // empty' "$1")
+  [[ -n $command ]] && session_forget "$AUTOMATIONS_WORKTREE" "$command" "$SESSIONS"
+  rm -f "$1"
+}
+
 close_job() {
   local f=$1 lock=${1:t:r} kind url handle
   IFS=$'\t' read -r kind url handle < <(jq -r '[.kind, .url, .handle] | @tsv' "$f")
@@ -98,7 +106,7 @@ close_job() {
     fi
     return 1
   fi
-  rm -f "$f"
+  end_job "$f"
   log "Closed the $kind session for $url"
 }
 
@@ -647,7 +655,7 @@ reap() {
     case $state in
       gone)
         log "The $kind session for $url was closed"
-        rm -f "$f"
+        end_job "$f"
         continue ;;
       unknown)
         unknown_state "$f" "$kind" "$url" "$unknown_since" "$unknown_notified"

@@ -45,7 +45,7 @@ test_idle_session_closes_after_the_delay() {
   make_job mr-1-1 rebase "{\"idle_since\": $(( EPOCHSECONDS - CLOSE_AFTER_IDLE_MIN * 60 - 1 ))}"
   idle_terminal
   screen "line one"
-  orca_answer terminal-close '{"ok": true}'
+  closing_terminal
   reap
   assert_missing "$JOBS/mr-1-1.json"
   assert_contains $TRANSCRIPTS/mr-1-1-*.txt "line one"
@@ -54,7 +54,7 @@ test_idle_session_closes_after_the_delay() {
 test_closing_a_session_closes_its_whole_tab() {
   make_job mr-1-1 rebase "{\"idle_since\": $(( EPOCHSECONDS - CLOSE_AFTER_IDLE_MIN * 60 - 1 ))}"
   idle_terminal
-  orca_answer terminal-close '{"ok": true}'
+  closing_terminal
   reap
   assert_contains "$FAKE_ORCA/calls" "terminal close --terminal term_1 --tab"
 }
@@ -69,6 +69,25 @@ test_terminal_without_a_tab_closes_without_the_tab_flag() {
   assert_contains "$FAKE_ORCA/calls" "terminal close --terminal term_1 --json"
   assert_missing "$JOBS/mr-1-1.json"
   assert_contains "$DATA_DIR/output" "Closed the rebase session"
+}
+
+test_tab_close_that_leaves_the_terminal_running_falls_back_to_a_plain_close() {
+  make_job mr-1-1 rebase "{\"idle_since\": $(( EPOCHSECONDS - CLOSE_AFTER_IDLE_MIN * 60 - 1 ))}"
+  idle_terminal
+  orca_answer terminal-close '{"ok": true}'
+  orca_answer terminal-show.3 '{"ok": true, "result": {"terminal": {"connected": false, "exitCause": {"kind": "operator_close"}}}}'
+  reap
+  assert_contains "$FAKE_ORCA/calls" "terminal close --terminal term_1 --json"
+  assert_missing "$JOBS/mr-1-1.json"
+}
+
+test_tab_close_that_leaves_the_terminal_running_keeps_the_job() {
+  make_job mr-1-1 rebase "{\"idle_since\": $(( EPOCHSECONDS - CLOSE_AFTER_IDLE_MIN * 60 - 1 ))}"
+  idle_terminal
+  orca_answer terminal-close '{"ok": true}'
+  reap
+  assert_exists "$JOBS/mr-1-1.json"
+  assert_contains "$DATA_DIR/output" "Could not close the rebase session"
 }
 
 test_failed_close_keeps_the_job_and_reports_once() {
@@ -89,6 +108,43 @@ test_kept_open_session_stays_after_the_delay() {
   idle_terminal
   reap
   assert_exists "$JOBS/mr-1-1.json"
+}
+
+test_closed_session_moves_its_saved_conversation_to_the_logs() {
+  make_job mr-1-1 rebase "{\"idle_since\": $(( EPOCHSECONDS - CLOSE_AFTER_IDLE_MIN * 60 - 1 )),
+    \"command\": \"/update-branch https://gitlab.example/p/-/merge_requests/1\"}"
+  idle_terminal
+  closing_terminal
+  claude_session this '<command-message>update-branch</command-message>
+<command-name>/update-branch</command-name>
+<command-args>https://gitlab.example/p/-/merge_requests/1</command-args>'
+  claude_session other '<command-name>/update-branch</command-name>
+<command-args>https://gitlab.example/p/-/merge_requests/12</command-args>'
+  mkdir -p "${$(saved_session this):r}/subagents"
+  reap
+  assert_exists "$DATA_DIR/logs/sessions/this.jsonl"
+  assert_exists "$DATA_DIR/logs/sessions/this/subagents"
+  assert_missing "$(saved_session this)"
+  assert_exists "$(saved_session other)"
+}
+
+test_failed_close_keeps_the_saved_conversation() {
+  make_job mr-1-1 rebase "{\"idle_since\": $(( EPOCHSECONDS - CLOSE_AFTER_IDLE_MIN * 60 - 1 )),
+    \"command\": \"/update-branch https://gitlab.example/p/-/merge_requests/1\"}"
+  idle_terminal
+  orca_answer terminal-close '{"ok": false}' 1
+  claude_session this '<command-name>/update-branch</command-name>
+<command-args>https://gitlab.example/p/-/merge_requests/1</command-args>'
+  reap
+  assert_exists "$(saved_session this)"
+}
+
+test_session_you_closed_moves_its_saved_conversation_to_the_logs() {
+  make_job mr-1-1 review '{"command": "review the change"}'
+  orca_answer terminal-show '{"ok": false, "error": {"code": "terminal_handle_stale"}}' 1
+  claude_session this 'review the change'
+  reap
+  assert_exists "$DATA_DIR/logs/sessions/this.jsonl"
 }
 
 test_stale_handle_releases_the_lock() {
@@ -141,7 +197,7 @@ test_session_that_needs_you_closes_after_the_release_time() {
   make_job mr-1-1 rebase "{\"needs_input\": true, \"idle_since\": $(( EPOCHSECONDS - RELEASE_LOCK_AFTER_MIN * 60 - 1 ))}"
   idle_terminal
   screen "Which one?"
-  orca_answer terminal-close '{"ok": true}'
+  closing_terminal
   reap
   assert_missing "$JOBS/mr-1-1.json"
   assert_contains $TRANSCRIPTS/mr-1-1-*.txt "Which one?"
@@ -168,7 +224,7 @@ test_answered_session_at_work_restarts_the_release_time() {
 test_kept_open_session_closes_after_the_release_time() {
   make_job mr-1-1 address "{\"idle_since\": $(( EPOCHSECONDS - RELEASE_LOCK_AFTER_MIN * 60 - 1 ))}"
   idle_terminal
-  orca_answer terminal-close '{"ok": true}'
+  closing_terminal
   reap
   assert_missing "$JOBS/mr-1-1.json"
   assert_contains "$DATA_DIR/output" "Released the lock of the address session"

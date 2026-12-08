@@ -29,6 +29,7 @@ Each session runs in Orca, in the worktree `AUTOMATIONS_WORKTREE`. Before the fi
 | `tests/` | The tests, with fake `orca`, `claude`, `glab` and `twg` commands. |
 | `logs/automations.log` | The log of the dispatcher. |
 | `logs/transcripts/` | The output of each session that the dispatcher closed. |
+| `logs/sessions/` | The saved Claude conversation of each session that ended. The dispatcher moves it out of the Claude Code folder, so Orca does not list it as an agent to resume. |
 
 ## State
 
