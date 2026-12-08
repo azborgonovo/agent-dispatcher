@@ -43,7 +43,7 @@ To make `automations.local.conf`, copy `automations.local.conf.example`.
 |---|---|
 | `ENABLE_*` | `1` turns a watcher on, `0` turns it off. |
 | `MAX_RUNNING` | The maximum number of sessions at work at the same time. |
-| `CLOSE_AFTER_IDLE_MIN` | The minutes that a finished session stays open in Orca. |
+| `CLOSE_AFTER_IDLE_MIN` | The minutes that a finished session stays open in Orca. An untracked session closes after the same number of minutes without output. |
 | `KEEP_OPEN` | The kinds of sessions that do not close after `CLOSE_AFTER_IDLE_MIN`: `review`, `rebase`, `fix`, `address`, `triage`, `verify`. |
 | `RELEASE_LOCK_AFTER_MIN` | The minutes without activity after which a session that needs you, or a finished session of a kind in `KEEP_OPEN`, closes and releases its lock. `0` keeps it open until you close it. |
 | `JOB_TIMEOUT_MIN` | The minutes of work after which a session sends a notification. |
@@ -86,10 +86,11 @@ The dispatcher depends on four tools that you can replace. Each one has a contra
 |---|---|
 | `runner_ready` | Returns 0 when the runner works, 1 when it is not reachable, and 2 when its answer has an unknown shape. Prints the reason. |
 | `session_start <worktree> <prompt>` | Starts an agent with the prompt and prints a handle. Returns 1 when the start fails, and 2 when it starts without a handle. |
-| `session_state <handle>` | Prints `working`, `waiting`, `idle`, `gone` or `unknown`. Print `gone` only when the session no longer exists, because `gone` releases the lock. |
+| `session_state <handle>` | Prints `working`, `waiting`, `idle`, `hidden`, `gone` or `unknown`. Print `hidden` when the agent stopped but the user cannot reach the session, for example because the runner lost its tab. The dispatcher then closes it. Print `gone` only when the session no longer exists, because `gone` releases the lock. |
 | `session_tail <handle> <limit>` | Prints the last lines of the session, at most `<limit>`. |
 | `session_close <handle>` | Closes the session and its tab, so the runner keeps no resumable session. If the runner lost the tab, it closes the session alone. Returns 0 only when the session no longer exists. When the close fails, it returns non-zero, and the dispatcher keeps the job and tries again on the next poll. |
 | `session_forget <worktree> <prompt> <dir>` | Moves the saved conversations of the sessions in the worktree that started with the prompt to the folder, so the runner does not offer to resume them. The dispatcher calls it when a job ends. A runner that saves no conversations does nothing. |
+| `sessions_in <worktree>` | Prints one line for each agent session in the worktree: its handle, the minutes since its last output, and its title, separated by tabs. When the runner gives no answer, it returns non-zero, and the dispatcher closes no untracked session. |
 | `agent_idle_minutes_in <worktree>` | Prints the minutes since the last output of an agent in the worktree, or nothing when no agent runs there. When the runner gives no answer, it returns non-zero, and the dispatcher treats the worktree as free of agents. |
 
 `tests/run.zsh` uses a fake `orca` and the Orca `runner.sh`, so it does not test your runner. To test your runner, call each function once on one test session.

@@ -96,6 +96,24 @@ test_sessions_are_sorted_by_start() {
   assert_eq "$(sessions_json | jq -r 'map(.job) | join(",")')" "mr-1-1,mr-2-2"
 }
 
+test_session_without_a_tab_shows_hidden() {
+  load_status
+  make_job mr-1-1 rebase
+  terminal_show '{"connected": true, "exitCause": null, "orphaned": true}'
+  orca_answer terminal-wait '{"ok": true}'
+  assert_eq "$(session mr-1-1 status)" hidden
+}
+
+test_untracked_session_shows_not_tracked() {
+  load_status
+  make_job mr-1-1 rebase
+  idle_terminal
+  terminals term_1:0 term_9:3
+  assert_eq "$(jq -r '[.[] | select(.status == "not tracked") | .target] | join(",")' <<< "$(sessions_json)")" \
+    "Title of term_9"
+  assert_contains <(print_table "$(sessions_json)") "Title of term_9"
+}
+
 test_status_changes_no_job_file() {
   load_status
   make_job mr-1-1 rebase

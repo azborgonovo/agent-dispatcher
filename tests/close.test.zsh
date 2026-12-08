@@ -97,6 +97,25 @@ test_failed_close_keeps_the_job() {
   assert_contains "$DATA_DIR/logs/automations.log" "Could not close the rebase session"
 }
 
+test_idle_untracked_session_closes_at_once() {
+  load_close
+  terminals term_9:0
+  idle_terminal
+  closing_terminal
+  assert_not_contains <(close_finished) "No finished sessions to close"
+  assert_contains "$DATA_DIR/logs/automations.log" 'Closed the untracked session "Title of term_9"'
+}
+
+test_named_job_leaves_untracked_sessions_open() {
+  load_close
+  finished_job mr-1-1 rebase
+  terminals term_9:0
+  idle_terminal
+  closing_terminal
+  close_finished mr-1-1
+  assert_not_contains "$FAKE_ORCA/calls" "terminal close --terminal term_9"
+}
+
 test_nothing_to_close_says_so() {
   load_close
   assert_eq "$(close_finished)" "No finished sessions to close"

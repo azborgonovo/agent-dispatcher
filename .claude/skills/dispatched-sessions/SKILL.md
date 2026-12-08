@@ -12,7 +12,7 @@ Run every command from the root of the clone of agent-dispatcher. This skill onl
 
 ## Get the sessions
 
-1. Run `./status.sh --json`. It prints one object for each open job.
+1. Run `./status.sh --json`. It prints one object for each open job, and one object with `job: null` and status `not tracked` for each agent session in the automations worktree that no job owns.
 
    If it prints a reason on stderr, such as `Orca runtime not reachable`, tell the user.
 
@@ -20,7 +20,7 @@ Run every command from the root of the clone of agent-dispatcher. This skill onl
 
 ## Summarize each session
 
-Read the end of each session, except `gone` and `unknown` sessions, which have no readable output. Write `-` for their summary. Use one command for all of them:
+Read the end of each session, except `gone`, `unknown` and `not tracked` sessions. Write `-` for their summary. A `not tracked` session has no job, so it has no tail. Use one command for all of them:
 
 ```sh
 for job in mr-1-2 jira-PROJ-7; do print "=== $job"; ./status.sh --tail "$job"; done
@@ -44,4 +44,4 @@ Show one Markdown table, in the order of the JSON:
 
 Shorten the URL in the command to `…`, because the target already links it. Leave out an empty `detail`.
 
-After the table, add one line for each `needs you` session: what the user must do, and where. For example: "web!248 waits for your answer in its Orca terminal."
+After the table, add one line for each `needs you` session: what the user must do, and where. For example: "web!248 waits for your answer in its Orca terminal." If a session is `not tracked`, say that Orca resumed it on its own and that a poll closes it.

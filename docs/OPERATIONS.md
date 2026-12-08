@@ -10,7 +10,7 @@ The skill shows each open session with its trigger, its command, its status, its
 
 To see the list without Claude, run `./status.sh` in your clone. Add `--json` for JSON. Use `--tail <job> [lines]` for the last lines of one session. `<job>` is the name of the job file without `.json`, for example `mr-12-34`.
 
-The list shows only the sessions that the dispatcher started and did not close. The output of a closed session is in `logs/transcripts/`, and its saved Claude conversation is in `logs/sessions/`.
+The list shows the sessions that the dispatcher started and did not close. It also shows each agent session in `AUTOMATIONS_WORKTREE` that no job owns, with the status `not tracked`. Orca can resume a closed session on its own, and a poll closes it when it has had no output for `CLOSE_AFTER_IDLE_MIN` minutes. The output of a closed session is in `logs/transcripts/`, and its saved Claude conversation is in `logs/sessions/`.
 
 ## Close the finished sessions now
 
@@ -18,7 +18,7 @@ A finished session closes `CLOSE_AFTER_IDLE_MIN` minutes after it finishes. To c
 
 To close them without Claude, run `./close-finished.sh` in your clone. To close one session, add its job, for example `./close-finished.sh mr-12-34`.
 
-The script saves the output of each session to `logs/transcripts/`, as the poll does. It does not close a session that needs you, or a session of a kind in `KEEP_OPEN`, before `RELEASE_LOCK_AFTER_MIN` minutes without activity. Close these sessions in Orca. If a poll runs, the script waits for at most 5 minutes.
+The script saves the output of each session to `logs/transcripts/`, as the poll does. Without a job, it also closes every idle untracked session at once. It does not close a session that needs you, or a session of a kind in `KEEP_OPEN`, before `RELEASE_LOCK_AFTER_MIN` minutes without activity. Close these sessions in Orca. If a poll runs, the script waits for at most 5 minutes.
 
 ## Turn on a watcher
 

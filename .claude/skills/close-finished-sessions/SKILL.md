@@ -14,9 +14,9 @@ Run every command from the root of the clone of agent-dispatcher. Close sessions
 ## Close the sessions
 
 1. If the user names one session, find its job in `./status.sh --json`, for example `mr-12-34`. Run `./close-finished.sh <job>`.
-2. Otherwise, run `./close-finished.sh`. It closes every finished session.
+2. Otherwise, run `./close-finished.sh`. It closes every finished session, and every idle session in the automations worktree that no job owns.
 
-The script prints one `Closed the <kind> session for <url>` line for each closed session, or `No finished sessions to close`. If it prints `Waiting for the poll to finish`, it waits for at most 5 minutes.
+The script prints one `Closed the <kind> session for <url>` or `Closed the untracked session "<title>"` line for each closed session, or `No finished sessions to close`. If it prints `Waiting for the poll to finish`, it waits for at most 5 minutes.
 
 ## Report
 

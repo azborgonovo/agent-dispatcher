@@ -164,6 +164,7 @@ On each poll, the dispatcher looks at every open session:
 | The session stopped, and its last message asks you something or says that the task did not finish. | It sends one "needs you" notification. The session stays open. |
 | The session stopped, and the task finished. | It sends a "finished" notification. After `CLOSE_AFTER_IDLE_MIN` minutes, it saves the output to `logs/transcripts/` and closes the terminal and its tab. If the close fails, it sends one notification and tries again on every poll. |
 | You closed the terminal. | It deletes the job file, and the lock on the MR or work item stops. |
+| The session stopped, but Orca lost its tab, so you cannot answer it. | It saves the output to `logs/transcripts/`, closes the session, and sends one "closed" notification. |
 | Orca gives no usable answer about the session. | It keeps the job file and the lock, and asks again on the next poll. After `JOB_TIMEOUT_MIN` minutes, it sends one notification. |
 
 The dispatcher does not close a finished session of a kind in `KEEP_OPEN` after `CLOSE_AFTER_IDLE_MIN`. By default, this is the `/address-pr-comments` session, so you can review its changes. When you finish, close the terminal and remove the worktree yourself. Until then, or until `RELEASE_LOCK_AFTER_MIN` passes, no other session starts for that MR.
@@ -171,6 +172,8 @@ The dispatcher does not close a finished session of a kind in `KEEP_OPEN` after 
 A session that needs you stays open until you answer or close its terminal. Until then, it keeps the lock on its MR or work item. It does not count toward `MAX_RUNNING`.
 
 A session that needs you, or a finished session of a kind in `KEEP_OPEN`, closes after `RELEASE_LOCK_AFTER_MIN` minutes without activity. The dispatcher saves its output to `logs/transcripts/` and sends one notification. As a result, a forgotten session does not block its MR or work item forever. A poll that sees the session at work starts the time again. Your uncommitted changes in the worktree of the MR stay, and they still keep the MR watchers away from the branch.
+
+Only the dispatcher starts sessions in `AUTOMATIONS_WORKTREE`. But Orca can resume a closed session there on its own, for example after a restart. No job owns such a session, so the dispatcher calls it untracked. A poll saves the output of an untracked session to `logs/transcripts/` and closes it, when the session is idle and has had no output for `CLOSE_AFTER_IDLE_MIN` minutes.
 
 `close-finished.sh` does the same check of the open sessions as a poll, but it closes a finished session at once, in place of after `CLOSE_AFTER_IDLE_MIN` minutes. It also closes a session that finished after the last poll.
 

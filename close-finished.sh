@@ -16,8 +16,10 @@ close_finished() {
   fi
   before=$(print -l $JOBS/*.json(N) | wc -l)
   reap 0 "$job"
+  UNTRACKED_CLOSED=0
+  [[ -z $job ]] && close_untracked 0
   after=$(print -l $JOBS/*.json(N) | wc -l)
-  (( before > after )) || [[ -n $job ]] || print -r -- "No finished sessions to close"
+  (( before > after || UNTRACKED_CLOSED )) || [[ -n $job ]] || print -r -- "No finished sessions to close"
   if [[ -n $job && -f $JOBS/$job.json ]]; then
     IFS=$'\t' read -r st detail <<< "$(job_status "$JOBS/$job.json")"
     print -u2 -r -- "Did not close $job: $st${detail:+, $detail}"

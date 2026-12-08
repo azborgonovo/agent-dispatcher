@@ -36,6 +36,7 @@ session_start() {
 #   working   the agent produces output
 #   waiting   a tool of the agent waits for the user, for example a permission prompt
 #   idle      the agent ended its turn
+#   hidden    the agent stopped, but Orca lost its tab, so the user cannot reach it
 #   gone      the terminal no longer exists
 #   unknown   Orca gave no usable answer; ask again on the next poll
 session_state() {
@@ -45,16 +46,17 @@ session_state() {
   state=$(jq -r 'if .error.code == "terminal_handle_stale" then "gone"
     else .result.terminal // empty
       | if .connected == false or .exitCause != null then "gone"
-        elif .agentWait != null then "waiting"
+        elif .agentWait != null then (if .orphaned == true then "hidden" else "waiting" end)
+        elif .orphaned == true then "alive-hidden"
         else "alive" end
     end' <<< "$out" 2>/dev/null)
-  if [[ $state != alive ]]; then
+  if [[ $state != alive* ]]; then
     print -r -- "${state:-unknown}"
     return
   fi
 
   if out=$(orca terminal wait --terminal "$1" --for tui-idle --timeout-ms 1500 --json 2>/dev/null); then
-    print idle
+    [[ $state == alive-hidden ]] && print hidden || print idle
     return
   fi
   case $(jq -r '.error.code // empty' <<< "$out" 2>/dev/null) in
@@ -76,6 +78,14 @@ session_close() {
   orca terminal close --terminal "$1" --tab --json >/dev/null 2>&1 && [[ $(session_state "$1") == gone ]] && return
   orca terminal close --terminal "$1" --json >/dev/null 2>&1
   [[ $(session_state "$1") == gone ]]
+}
+
+# Prints one line per agent terminal in the worktree: its handle, the minutes since its last output,
+# and its title, separated by tabs. Fails when Orca gives no answer.
+sessions_in() {
+  orca terminal list --worktree "path:$1" --json 2>/dev/null | jq -r --argjson now $EPOCHSECONDS '
+    .result.terminals // error("no terminals") | .[] | select(.agentIdentity != null)
+    | [.handle, (($now - .lastOutputAt / 1000) / 60 | floor), .title] | @tsv'
 }
 
 # Prints the minutes since the last output of an agent terminal in the worktree, or nothing

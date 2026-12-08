@@ -14,6 +14,7 @@ job_status() {
     gone) print -r -- $'gone\tthe next poll removes the job' ;;
     unknown) print -r -- $'unknown\tthe runner gave no usable answer' ;;
     waiting) print -r -- $'needs you\ta tool waits for you' ;;
+    hidden) print -r -- $'hidden\tOrca lost its tab, the next poll closes it' ;;
     working) print -r -- working ;;
     *)
       if [[ $needs_input == true ]]; then
@@ -57,17 +58,34 @@ age() {
   fi
 }
 
+# Lists the agent sessions in the worktree that no job owns, for example one that Orca resumed on its own.
+untracked_json() {
+  local handle idle title
+  local -a tracked
+  tracked=(${(f)"$(jq -r '.handle' $JOBS/*.json(N) < /dev/null)"})
+  sessions_in "$AUTOMATIONS_WORKTREE" 2>/dev/null | while IFS=$'\t' read -r handle idle title; do
+    (( ${tracked[(Ie)$handle]} )) && continue
+    jq -nc --arg target "$title" --arg idle "$idle" --argjson after "$CLOSE_AFTER_IDLE_MIN" '
+      {job: null, target: $target, url: null, kind: "untracked", trigger: "-", command: "-",
+       status: "not tracked", detail: "a poll closes it after \($after) min without output",
+       started: 0, age: "no output for \($idle) min"}'
+  done
+}
+
 sessions_json() {
   local f url started st detail
-  for f in $JOBS/*.json(N); do
-    IFS=$'\t' read -r url started < <(jq -r '[.url, .started] | @tsv' "$f")
-    IFS=$'\t' read -r st detail <<< "$(job_status "$f")"
-    jq -c --arg job "${f:t:r}" --arg target "$(target_name "$url")" --arg age "$(age "$started")" \
-        --arg status "$st" --arg detail "${detail:-}" '
-      def text: if (. // "") == "" then "-" else . end;
-      {job: $job, target: $target, url, kind, trigger: (.trigger | text), command: (.command | text),
-       status: $status, detail: $detail, started, age: $age}' "$f"
-  done | jq -sc 'sort_by(.started)'
+  {
+    untracked_json
+    for f in $JOBS/*.json(N); do
+      IFS=$'\t' read -r url started < <(jq -r '[.url, .started] | @tsv' "$f")
+      IFS=$'\t' read -r st detail <<< "$(job_status "$f")"
+      jq -c --arg job "${f:t:r}" --arg target "$(target_name "$url")" --arg age "$(age "$started")" \
+          --arg status "$st" --arg detail "${detail:-}" '
+        def text: if (. // "") == "" then "-" else . end;
+        {job: $job, target: $target, url, kind, trigger: (.trigger | text), command: (.command | text),
+         status: $status, detail: $detail, started, age: $age}' "$f"
+    done
+  } | jq -sc 'sort_by(.started)'
 }
 
 print_table() {

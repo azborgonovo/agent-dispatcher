@@ -657,6 +657,10 @@ reap() {
         log "The $kind session for $url was closed"
         end_job "$f"
         continue ;;
+      hidden)
+        log "Orca lost the tab of the $kind session for $url, so nobody can answer it"
+        close_job "$f" && notify "Claude $kind closed" "$url: Orca lost its tab, transcript saved"
+        continue ;;
       unknown)
         unknown_state "$f" "$kind" "$url" "$unknown_since" "$unknown_notified"
         continue ;;
@@ -707,6 +711,29 @@ reap() {
   done
 }
 
+# Orca can resume a closed session on its own. No job owns that session, so only this step closes it.
+# Takes the minutes without output after which an idle untracked session closes.
+close_untracked() {
+  local close_after_min=$1 handle idle title transcript state
+  local -a tracked
+  UNTRACKED_CLOSED=0
+  tracked=(${(f)"$(jq -r '.handle' $JOBS/*.json(N) < /dev/null)"})
+  while IFS=$'\t' read -r handle idle title; do
+    [[ -n $handle ]] && (( ! ${tracked[(Ie)$handle]} && idle >= close_after_min )) || continue
+    state=$(session_state "$handle")
+    [[ $state == (idle|hidden) ]] || continue
+    transcript=$TRANSCRIPTS/untracked-${handle#term_}-$(now %Y%m%d-%H%M).txt
+    session_tail "$handle" 5000 > "$transcript"
+    if session_close "$handle"; then
+      log "Closed the untracked session \"$title\""
+      (( UNTRACKED_CLOSED++ ))
+    else
+      rm -f "$transcript"
+      log "Could not close the untracked session \"$title\""
+    fi
+  done < <(sessions_in "$AUTOMATIONS_WORKTREE")
+}
+
 # Takes the seconds to wait for the lock. Returns non-zero, and logs the reason, when the run must stop.
 preflight() {
   local reason
@@ -730,6 +757,7 @@ preflight() {
 main() {
   preflight 0 || return 0
   reap
+  close_untracked "$CLOSE_AFTER_IDLE_MIN"
   [[ -e $RUNNER_BROKEN ]] && return 0
   RUNNING=$(jq -s 'map(select(.idle_since == null)) | length' $JOBS/*.json(N) < /dev/null)
 

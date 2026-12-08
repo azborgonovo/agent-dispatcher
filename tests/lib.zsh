@@ -31,6 +31,16 @@ claude_session() {
 
 saved_session() { print -r -- "$CLAUDE_CONFIG_DIR/projects/${AUTOMATIONS_WORKTREE//[^A-Za-z0-9]/-}/$1.jsonl"; }
 
+# Answers `orca terminal list` with one agent terminal per argument, given as <handle>:<idle minutes>.
+terminals() {
+  local t list=()
+  for t in "$@"; do
+    list+=("$(jq -nc --arg h "${t%%:*}" --argjson at $(( (EPOCHSECONDS - ${t##*:} * 60) * 1000 )) \
+      '{handle: $h, title: ("Title of " + $h), agentIdentity: "claude", lastOutputAt: $at}')")
+  done
+  orca_answer terminal-list "{\"ok\": true, \"result\": {\"terminals\": [${(j:,:)list}]}}"
+}
+
 screen() {
   local lines=$(jq -nc '$ARGS.positional' --args "$@")
   orca_answer terminal-read "{\"ok\": true, \"result\": {\"terminal\": {\"tail\": $lines}}}"
